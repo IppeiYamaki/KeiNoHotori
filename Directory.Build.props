@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DirectX12_Framework の全プロジェクトに共通するビルド設定。
+  .vcxproj に同じ設定を書くと、そちらが優先されてここが効かなくなるので、.vcxproj には書かない。
+  根拠: CPP-BLD-001（C++20・準拠モード・SDL）、CPP-BLD-002（/W4、CI では /WX）、CPP-BLD-003（/utf-8）、
+        PLT-WIN-004（NOMINMAX）、PLT-WIN-005（Unicode）、CPP-ERR-005 と FW12-DBG-001（ENGINE_DEBUG_TOOLS）
+-->
+<Project>
+  <PropertyGroup Label="Configuration">
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- ビルドの出力はリポジトリの Build/ に集める（.gitignore で除外） -->
+    <OutDir>$(MSBuildThisFileDirectory)Build\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(MSBuildThisFileDirectory)Build\Intermediate\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+
+  <!-- .cpp を並べてコンパイルする。MSBuild の MultiToolTask（UseMultiToolTask）で、設定の違う .cpp（Jolt、ImGui、私たちのコード）も 1 つの列に
+       入れ、cl.exe を 1 本に 1 ファイルずつ、同時に FrameworkCompileProcesses 本まで回す（/MP は、設定が同じ .cpp の組の中でしか並ばない）。
+       MultiToolTask の間は /MP を外し、/ZI と /Zi の .pdb への書き込みに /FS を付ける（Microsoft.CppCommon.targets）。
+       Microsoft.Cpp.Common.props が UseMultiToolTask を読んで MultiProcCL を決めるので、Directory.Build.targets でなく、ここ（それより前）に書く。
+       本数は、ビルドを 2 本同時に回す（LT12 のビルドの鍵）ときのメモリ不足（C1060）を避けられる数にする。VS の設定
+       （C++ の同時コンパイルの最大数。CL_MPCount）より、この値を先にする。外から /p:FrameworkCompileProcesses=<数> で替えられる -->
+  <PropertyGroup>
+    <FrameworkCompileProcesses Condition="'$(FrameworkCompileProcesses)' == ''">8</FrameworkCompileProcesses>
+    <UseMultiToolTask>true</UseMultiToolTask>
+    <MultiProcMaxCount>$(FrameworkCompileProcesses)</MultiProcMaxCount>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <ConformanceMode>true</ConformanceMode>
+      <SDLCheck>true</SDLCheck>
+      <WarningLevel>Level4</WarningLevel>
+      <TreatWarningAsError Condition="'$(CI)' == 'true'">true</TreatWarningAsError>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- include はソースのルート（Source/）を起点にする（CPP-HDR-003） -->
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)Source;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <!-- Jolt Physics（Source/ThirdParty/JoltPhysics/）の include の起点と定義。Jolt のファイルは直さず、設定はここで変える（FW12-LIB-001）。
+       JPH_ の定義は型の形を変えるので、Jolt の .cpp と Jolt を include する私たちの .cpp でそろうように、全部の .cpp に付ける
+       （食い違うと、リンクの誤りか起動時の止まりになる。Jolt の VerifyJoltVersionID も、この定義の食い違いを見る）。
+       include の起点: Jolt は自分のヘッダーを <Jolt/...> で include する。私たちのコードは Source/ から "ThirdParty/JoltPhysics/Jolt/Jolt.h" と書く（CPP-HDR-003）。
+       JPH_OBJECT_LAYER_BITS=32: PMX の剛体の 16 のグループと 16 のマスクを、1 つの層の値に詰めるため（Jolt の既定は 16 ビット）。
+       付けない定義: JPH_DEBUG_RENDERER（線は DebugDraw で描く）、JPH_PROFILE_ENABLED、JPH_FLOATING_POINT_EXCEPTIONS_ENABLED、
+       JPH_OBJECT_STREAM（その .cpp は置いていない）、JPH_DOUBLE_PRECISION、JPH_CROSS_PLATFORM_DETERMINISTIC（同じ exe なら、付けなくても毎回同じ結果になる）。
+       CPU の命令の設定（/arch）も足さない（x64 の既定の SSE2 のまま） -->
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>JPH_OBJECT_LAYER_BITS=32;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(MSBuildThisFileDirectory)Source\ThirdParty\JoltPhysics</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <!-- DirectX-Headers（Source/ThirdParty/DirectX-Headers/ の d3dx12.h）の設定。ファイルは直さず、ここで変える（FW12-LIB-001）。
+       1 の段から 7c-1 までは D3DX12_NO_STATE_OBJECT_HELPERS で、d3dx12.h が d3dx12_state_object.h（DXR の状態オブジェクトの補助。CD3DX12_STATE_OBJECT_DESC）を
+       読まないようにしていた。7c-2 の AmbientOcclusionPass が状態オブジェクトを作るので外した（この版（v1.616.0）の補助は WRL の ComPtr を使い、ATL の atlbase.h は
+       D3DX12_USE_ATL を定めたときだけ含むので、ATL は要らない）。include の起点は足さない（Source/ から "ThirdParty/DirectX-Headers/include/directx/d3dx12.h" と書く。CPP-HDR-003） -->
+
+  <!-- GPU のマーカー（PIX のイベント）は、8i から WinPixEventRuntime を使わず、Engine/Graphics/GpuMarkerBlob.h が PIX の旧来の形の印を自分で組む
+       （DLL も lib も USE_PIX も要らない。WinPixEventRuntime.dll が VC++ のランタイムの DLL を読み、再頒布パッケージの無い PC で起動しないと分かったため） -->
+
+  <!-- Release だけ、C++ のランタイムを静的にリンクする（/MT。8i）。配った先の PC に VC++ の再頒布パッケージ（ビルドに使ったツールセットの版以上）が
+       無くても、zip を展開するだけで起動するように（/MD の exe は MSVCP140.dll などを読み、無い PC では起動しない）。Debug は /MDd のまま（配らない）。
+       ランタイムの直し（セキュリティの修正）は、作り直して配り直すまで入らない。Jolt の .cpp も同じプロジェクトでビルドするのでそろう。
+       配る物の確かめ（Tools/Package）は、exe と隣に置く DLL が VC++ のランタイムの DLL を読まないことを見る -->
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Release'">
+    <ClCompile>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <!-- デバッグ機能（ImGui、DebugDraw、OnDebugGui、OnDebugDraw）を組み込むか。Debug 構成と、最適化ありでエディターを使う Development 構成で true にする
+       （FW12-DBG-001。Development はエンジン化の E0 ③）。ENGINE_DEBUG_TOOLS の定義と、ImGui をビルドから外すこと（Directory.Build.targets）は、この値だけで決める -->
+  <PropertyGroup>
+    <!-- 構成を指定せずに .vcxproj をビルドすると、ここではまだ空（この後で Microsoft.Cpp.Default.props が Debug にする）なので、空も Debug とみなす -->
+    <EngineDebugTools Condition="'$(Configuration)' == 'Debug' or '$(Configuration)' == 'Development' or '$(Configuration)' == ''">true</EngineDebugTools>
+  </PropertyGroup>
+  <!-- D3D12 のデバッグレイヤーをいつも入れる構成か（Debug だけ。Development は既定で切り、環境変数 FW12_D3D12_DEBUG_LAYER=1 のときだけ入れる。
+       Source/Main.cpp が ENGINE_D3D12_DEBUG_LAYER_BY_DEFAULT を見る。エンジン化の E0 ③）。
+       ENGINE_SHADER_DEBUG_BUILD は、シェーダーを -Zi -Qembed_debug -Od でビルドする構成か（Directory.Build.targets の FrameworkDxcFlags と同じ条件。
+       F5 の読み直し（Engine/Graphics/ShaderCompiler.cpp）が、ビルドと同じ旗を選ぶ） -->
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Debug' or '$(Configuration)' == ''">
+    <ClCompile>
+      <PreprocessorDefinitions>ENGINE_D3D12_DEBUG_LAYER_BY_DEFAULT=1;ENGINE_SHADER_DEBUG_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <!-- IMGUI_DISABLE_OBSOLETE_FUNCTIONS: ImGui の古い API を使わない。ImGuiIO の大きさが変わるので、すべての .cpp で同じにする -->
+  <ItemDefinitionGroup Condition="'$(EngineDebugTools)' == 'true'">
+    <ClCompile>
+      <PreprocessorDefinitions>ENGINE_DEBUG_TOOLS=1;IMGUI_DISABLE_OBSOLETE_FUNCTIONS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <!-- Engine と Game を DLL に分けるか（エンジン化の E4 ①。ADR-0009）。3 つのプロジェクト（Engine.vcxproj・Game.vcxproj・DirectX12_Framework.vcxproj）は、
+       自分の役（FrameworkProjectRole: Engine・Game・App）を Globals に書く。役のあるプロジェクトの、EngineDebugTools が true の構成（Debug と Development）で分け、
+       Engine は Engine.dll、Game は Game.dll になる（Release は静的ライブラリで、1 つの exe に入れる。8i の /MT のまま）。
+       役の無いプロジェクト（E4 の前の形の 1 つのプロジェクトを写したゲーム）は、今までどおり 1 つの exe で、何も変わらない。
+       ENGINE_SPLIT_MODULES: 分ける構成か（Source/Main.cpp が Game.dll を読むか、Engine/Core/GameEntry.h が入口を DLL から出すか）。
+       IMGUI_API: ImGui の関数は Engine.dll の中にあり、Engine は出し（dllexport）、Game と exe は読む（dllimport）。ImGui のファイルは直さない（FW12-LIB-001） -->
+  <PropertyGroup>
+    <FrameworkSplitModules Condition="'$(FrameworkProjectRole)' != '' and '$(EngineDebugTools)' == 'true'">true</FrameworkSplitModules>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(FrameworkSplitModules)' == 'true'">
+    <ClCompile>
+      <PreprocessorDefinitions>ENGINE_SPLIT_MODULES=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(FrameworkSplitModules)' == 'true' and '$(FrameworkProjectRole)' == 'Engine'">
+    <ClCompile>
+      <PreprocessorDefinitions>IMGUI_API=__declspec(dllexport);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(FrameworkSplitModules)' == 'true' and '$(FrameworkProjectRole)' != 'Engine'">
+    <ClCompile>
+      <PreprocessorDefinitions>IMGUI_API=__declspec(dllimport);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <!-- Hub のモジュールの include の起点（External/。HUB-MOD-001）。Engine は External/Hub/Engine/Math/Math.vcxitems が足す。Game と exe も Engine のヘッダーから
+       Hub の Math を読むので、同じ起点を足す（E4 ①） -->
+  <ItemDefinitionGroup Condition="'$(FrameworkProjectRole)' == 'Game' or '$(FrameworkProjectRole)' == 'App'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(MSBuildThisFileDirectory)External</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <!-- JPH_ENABLE_ASSERTS: Jolt の中のアサートを有効にする。ENGINE_ASSERT が効く構成（Engine/Utility/Assert.h）と同じく、
+       EngineDebugTools が true の構成（Debug と Development）でだけ付ける。型の形を変えるので、上の Jolt の定義と同じく全部の .cpp に付ける -->
+  <ItemDefinitionGroup Condition="'$(EngineDebugTools)' == 'true'">
+    <ClCompile>
+      <PreprocessorDefinitions>JPH_ENABLE_ASSERTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <!-- 事前コンパイルするヘッダー（PCH。エンジン化の E0 ⑤）。私たちの .cpp に Source/Pch/FrameworkPch.h（C++ の標準ライブラリだけ）を強制の include（/FI）と
+       /Yu で入れる。.cpp は書き換えない。作る側の Source/Pch/FrameworkPch.cpp（/Yc）と、当てない Source/ThirdParty の .cpp は Directory.Build.targets で決める。
+       外から /p:FrameworkUsePch=false（か同じ名前の環境変数）で切れる。段の終わりの確かめで、切った形でも 1 回ビルドする（PCH が include の漏れを隠していないか）。
+       当てるのは、プロジェクトのフォルダに Source/Pch/FrameworkPch.h がある物（本体と、本体を写したゲーム）だけ（FrameworkIsEngineProject）。
+       同じ props を読む別のプロジェクト（Tools/MeshReduce）には当てない。プロジェクトの名前で絞らないのは、名前の違うゲームにも当てるため。
+       Directory.Build.targets の PCH を作る .cpp とビルドの情報（E0b）も、同じプロパティで決める -->
+  <PropertyGroup>
+    <FrameworkUsePch Condition="'$(FrameworkUsePch)' == ''">true</FrameworkUsePch>
+    <FrameworkIsEngineProject Condition="Exists('$(MSBuildProjectDirectory)\Source\Pch\FrameworkPch.h')">true</FrameworkIsEngineProject>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(FrameworkUsePch)' == 'true' and '$(FrameworkIsEngineProject)' == 'true'">
+    <ClCompile>
+      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeaderFile>Pch/FrameworkPch.h</PrecompiledHeaderFile>
+      <ForcedIncludeFiles>Pch/FrameworkPch.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

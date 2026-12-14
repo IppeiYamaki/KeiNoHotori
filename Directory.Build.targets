@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  .vcxproj の項目を読んだ後に効かせる設定。Visual Studio が .vcxproj を書き直しても壊れないように、ここに書く。
+-->
+<Project>
+  <!-- シェーダーは Windows SDK の DXC（dxc.exe）で、SM 6.6、HLSL 2021 の DXIL にコンパイルする（FW12-GPU-007。MSBuild の FxCompile は FXC しか呼ばない）。
+       .vcxproj には .hlsl を CustomBuild の項目として並べるだけにし、コマンドはここに 1 回だけ書く（VS の Solution Explorer に出て、増分の判断と
+       .tlog は CustomBuild に任せる）。シェーダーの種類は、ファイル名の接尾辞（VS / PS / CS / MS / Lib）から決める（DX11-HLSL-001。MS は 7b のメッシュシェーダー）。入口は main（DXC の既定。
+       -E は付けない。DXR のライブラリ（lib_6_6。7c-2）には入口が無く、[shader("...")] の関数を export する）、出力は実行ファイルの
+       隣の EngineAssets/Shaders/<名前>.cso（Engine が読む）。Debug は最適化なしでデバッグ情報を .cso に入れ（PIX で元の行が見える）、Release は -O3。
+       リフレクションは .cso に残す（Debug の読み直しが、起動時に .cso の形を覚える）。誤りの行は MSVC の形（<パス>(行,列)）で出す（VS の誤りの一覧から飛べる）。
+       .hlsli を直したら、それを include し得る .hlsl を全部コンパイルし直す（AdditionalInputs。Engine の .hlsli なら Engine と Game の全部、Game の .hlsli なら Game の物だけ）。
+       Game のシェーダー（Assets\Shaders\ の下の .hlsl。8h）も同じ規則でコンパイルし、出し先だけ実行ファイルの隣の Assets\Shaders\ の下（フォルダの形のまま）の <名前>.cso に
+       する（AssetManager::LoadShader が読む）。Game の .hlsl は Engine の .hlsli（Common.hlsli、LitPixel.hlsli など）を名前だけで include できるように、-I で EngineAssets\Shaders を足す（自分のフォルダは DXC が先に
+       探す。Debug の読み直しも同じ並び）。Game の .hlsl と .hlsli は資産の写し（下の CopyFileToFolders）から外す（元は配らない） -->
+  <PropertyGroup>
+    <FrameworkDxcPath>$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxc.exe</FrameworkDxcPath>
+    <FrameworkDxcFlags Condition="'$(Configuration)' == 'Debug'">-Zi -Qembed_debug -Od</FrameworkDxcFlags>
+    <FrameworkDxcFlags Condition="'$(Configuration)' != 'Debug'">-O3</FrameworkDxcFlags>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkShaderInclude Include="$(MSBuildThisFileDirectory)EngineAssets\Shaders\*.hlsli" />
+    <FrameworkGameShaderInclude Include="$(MSBuildThisFileDirectory)Assets\Shaders\**\*.hlsli" />
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Update="**\*VS.hlsl">
+      <FrameworkShaderProfile>vs_6_6</FrameworkShaderProfile>
+    </CustomBuild>
+    <CustomBuild Update="**\*PS.hlsl">
+      <FrameworkShaderProfile>ps_6_6</FrameworkShaderProfile>
+    </CustomBuild>
+    <CustomBuild Update="**\*CS.hlsl">
+      <FrameworkShaderProfile>cs_6_6</FrameworkShaderProfile>
+    </CustomBuild>
+    <CustomBuild Update="**\*MS.hlsl">
+      <FrameworkShaderProfile>ms_6_6</FrameworkShaderProfile>
+    </CustomBuild>
+    <CustomBuild Update="**\*Lib.hlsl">
+      <FrameworkShaderProfile>lib_6_6</FrameworkShaderProfile>
+    </CustomBuild>
+    <!-- 出し先と include の指定（8h）: Engine の .hlsl は実行ファイルの隣の EngineAssets\Shaders\ に出す。Game の .hlsl（Assets\Shaders\ の下）は、.vcxproj に書いた
+         フォルダの形のまま（%(RelativeDir)。Assets\Shaders\Sub\X.hlsl は Assets\Shaders\Sub\X.cso）実行ファイルの隣に出し、
+         Engine の .hlsli を include できるように -I で Engine のフォルダを足し、Engine と Game のどちらの .hlsli を直してもコンパイルし直す。Game の .hlsl も、Engine と同じく
+         .vcxproj に CustomBuild の項目として並べる -->
+    <CustomBuild Update="**\*.hlsl">
+      <FrameworkShaderOutputDirectory>$(OutDir)EngineAssets\Shaders\</FrameworkShaderOutputDirectory>
+      <FrameworkShaderIncludeOptions></FrameworkShaderIncludeOptions>
+      <FrameworkShaderAdditionalInputs>@(FrameworkShaderInclude)</FrameworkShaderAdditionalInputs>
+    </CustomBuild>
+    <CustomBuild Update="Assets\Shaders\**\*.hlsl">
+      <FrameworkShaderOutputDirectory>$(OutDir)%(RelativeDir)</FrameworkShaderOutputDirectory>
+      <FrameworkShaderIncludeOptions>-I "$(MSBuildThisFileDirectory)EngineAssets\Shaders"</FrameworkShaderIncludeOptions>
+      <FrameworkShaderAdditionalInputs>@(FrameworkShaderInclude);@(FrameworkGameShaderInclude)</FrameworkShaderAdditionalInputs>
+    </CustomBuild>
+    <CustomBuild Update="**\*.hlsl">
+      <Command>"$(FrameworkDxcPath)" -T %(FrameworkShaderProfile) -HV 2021 $(FrameworkDxcFlags) -fdiagnostics-format=msvc %(FrameworkShaderIncludeOptions) -Fo "%(FrameworkShaderOutputDirectory)%(Filename).cso" "%(FullPath)"</Command>
+      <Outputs>%(FrameworkShaderOutputDirectory)%(Filename).cso</Outputs>
+      <AdditionalInputs>%(FrameworkShaderAdditionalInputs);$(FrameworkDxcPath)</AdditionalInputs>
+      <Message>DXC %(FrameworkShaderProfile) %(Filename)%(Extension)</Message>
+      <LinkObjects>false</LinkObjects>
+      <BuildInParallel>true</BuildInParallel>
+    </CustomBuild>
+    <!-- パストレース（Debug の「表示」の描き方。PT0）のシェーダーは、EngineDebugTools が true の構成でだけコンパイルする（Release の出力と配る zip に .cso を出さない。
+         FW12-DBG-001。C++ の PathTracePass と、標準のシェーダーの表の PathTraceResolve の行も ENGINE_DEBUG_TOOLS の中だけ） -->
+    <CustomBuild Update="EngineAssets\Shaders\PathTrace*.hlsl">
+      <ExcludedFromBuild Condition="'$(EngineDebugTools)' != 'true'">true</ExcludedFromBuild>
+    </CustomBuild>
+  </ItemGroup>
+
+  <!-- .hlsl を include する .hlsl（AtmosphereHazeMsPS.hlsl が AtmosphereHazePS.hlsl を include する、など）は、include 先の .hlsl を直したらコンパイルし直す。
+       .hlsli と違って全部の .hlsl を頼る物にはしない（1 つの .hlsl を直すたびに全部を作り直さないように）。ビルドの前に各 .hlsl の中の最初の `#include "<名前>.hlsl"` を読み、
+       同じフォルダにその .hlsl があれば AdditionalInputs に足す（無いファイルは足さない。足すと毎回作り直しになる）。2 つ目からの .hlsl の include と、include の 2 段目と、
+       -I で探す Engine のフォルダの .hlsl を Game の .hlsl が include する形は追わない（今は無い。足すときは、ここを直す） -->
+  <Target Name="AddFrameworkShaderHlslIncludes" BeforeTargets="CustomBuild">
+    <ItemGroup>
+      <CustomBuild Condition="'%(Extension)' == '.hlsl' and Exists('%(FullPath)') and $([System.Text.RegularExpressions.Regex]::IsMatch($([System.IO.File]::ReadAllText('%(FullPath)')), '#\s*include\s*&quot;[^&quot;]+\.hlsl&quot;'))">
+        <FrameworkIncludedHlsl>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('%(FullPath)')), '#\s*include\s*&quot;([^&quot;]+\.hlsl)&quot;').Result('$1'))</FrameworkIncludedHlsl>
+      </CustomBuild>
+      <CustomBuild Condition="'%(CustomBuild.FrameworkIncludedHlsl)' != '' and Exists('%(CustomBuild.RootDir)%(CustomBuild.Directory)%(CustomBuild.FrameworkIncludedHlsl)')">
+        <AdditionalInputs>%(CustomBuild.AdditionalInputs);%(CustomBuild.RootDir)%(CustomBuild.Directory)%(CustomBuild.FrameworkIncludedHlsl)</AdditionalInputs>
+      </CustomBuild>
+    </ItemGroup>
+  </Target>
+
+  <!-- DXC が無ければビルドを止める。使う DXC の版をログに出す（Windows SDK の版を上げると、DXC の版も変わる） -->
+  <Target Name="ReportFrameworkDxc" BeforeTargets="CustomBuild">
+    <Error Condition="!Exists('$(FrameworkDxcPath)')" Text="DXC が見つからない（$(FrameworkDxcPath)）。Windows SDK 10.0.26100 以降を入れる。" />
+    <Exec Command="&quot;$(FrameworkDxcPath)&quot; --version" StandardOutputImportance="normal" />
+  </Target>
+
+  <!-- 外部のライブラリのコードは直さないので、警告を出さない（CPP-BLD-002、FW12-LIB-001）。私たちのコードは /W4 のまま -->
+  <ItemGroup>
+    <ClCompile Update="Source\ThirdParty\**\*.cpp">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <TreatWarningAsError>false</TreatWarningAsError>
+    </ClCompile>
+    <!-- ImGui はデバッグ機能にだけ使うので、EngineDebugTools が true の構成でだけビルドする（FW12-DBG-001） -->
+    <ClCompile Update="Source\ThirdParty\imgui\*.cpp">
+      <ExcludedFromBuild Condition="'$(EngineDebugTools)' != 'true'">true</ExcludedFromBuild>
+    </ClCompile>
+    <!-- Jolt Physics の .obj は、1 つのフォルダ（$(IntDir)ThirdParty\JoltPhysics\）にまとめる。IntDir は平らなので、そのままだと
+         Jolt の Physics\PhysicsSystem.cpp と私たちの Scene\Physics\PhysicsSystem.cpp の .obj がぶつかる（Jolt の .cpp どうしに同じ名前は無い。
+         Jolt 以外の .cpp どうしにも同じ名前は無い。足すときは名前を重ねないか、Jolt と同じく出し先を分ける）。
+         並べてコンパイルするのは、Directory.Build.props の MultiToolTask（全部の .cpp で 1 つの列）に任せる -->
+    <ClCompile Update="Source\ThirdParty\JoltPhysics\**\*.cpp">
+      <ObjectFileName>$(IntDir)ThirdParty\JoltPhysics\</ObjectFileName>
+    </ClCompile>
+    <!-- PCH（Directory.Build.props の FrameworkUsePch）は Source/ThirdParty の .cpp に当てない（手を加えずに置いた物は、自分の include の形のまま。FW12-LIB-001） -->
+    <ClCompile Update="Source\ThirdParty\**\*.cpp" Condition="'$(FrameworkUsePch)' == 'true'">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <PrecompiledHeaderFile></PrecompiledHeaderFile>
+      <ForcedIncludeFiles></ForcedIncludeFiles>
+    </ClCompile>
+    <!-- Debug 構成でも、Jolt の .cpp だけは最適化する（/O2）。最適化しない Jolt では、揺れものの物理が、剛体 306、ジョイント 333 の手元のモデルで
+         60 Hz の 1 フレーム（1/120 秒の刻み 2 回）に約 72 ms（解きの反復が Jolt の既定（速度 10 回、位置 2 回）のときに測った値。反復を増やした形では、さらにかかる）かかり
+         （最適化すると、反復を増やした形で約 11 ms。どちらもポーズの計算を含む）、Debug 構成で動かすと絵がかくつくため。
+         /O2 は /RTC1（実行時の確かめ）と /ZI（エディット コンティニュ）と一緒に使えないので、この項目だけ実行時の確かめを外し、デバッグ情報を /Zi にする（Just My Code の呼び出しも外す）。
+         ランタイムの選び（/MDd）と定義（_DEBUG、JPH_ENABLE_ASSERTS など）は変えない（_ITERATOR_DEBUG_LEVEL と型の形を、私たちの .cpp とそろえたままにする） -->
+    <ClCompile Update="Source\ThirdParty\JoltPhysics\**\*.cpp" Condition="'$(Configuration)' == 'Debug'">
+      <Optimization>MaxSpeed</Optimization>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <SupportJustMyCode>false</SupportJustMyCode>
+    </ClCompile>
+  </ItemGroup>
+
+  <!-- Game の資産（Assets/ の下）を、実行ファイルの隣の Assets/ に、フォルダの形のまま写す（AssetManager が読む）。
+       資産を足しても .vcxproj を直さなくてよい。写すのは変わったファイルだけ（CopyFileToFolders の記録で決まる）。
+       説明の *.md と、Game のシェーダーの元（Assets/Shaders/ の .hlsl と .hlsli。上の規則が .cso を出す。8h）は写さない。Assets/ から消したファイルは、出力のフォルダに残る
+       （リビルドでも消えない） -->
+  <!-- 3 つのプロジェクトに分けた形（E4 ①）では、Game のプロジェクトだけが写す（同じファイルを 3 つのプロジェクトが同時に写さないように） -->
+  <ItemGroup Condition="'$(FrameworkProjectRole)' == '' or '$(FrameworkProjectRole)' == 'Game'">
+    <CopyFileToFolders Include="$(MSBuildThisFileDirectory)Assets\**\*" Exclude="$(MSBuildThisFileDirectory)Assets\**\*.md;$(MSBuildThisFileDirectory)Assets\Shaders\**\*.hlsl;$(MSBuildThisFileDirectory)Assets\Shaders\**\*.hlsli">
+      <DestinationFolders>$(OutDir)Assets\%(RecursiveDir)</DestinationFolders>
+      <Visible>false</Visible>
+    </CopyFileToFolders>
+  </ItemGroup>
+
+  <!-- DXC の DLL（dxcompiler.dll、dxil.dll）を、ビルドに使う dxc.exe と同じ Windows SDK のフォルダから実行ファイルの隣に写す。シェーダーの読み直し
+       （ENGINE_DEBUG_TOOLS の中だけ）が実行中にコンパイルとリフレクションに使う。dxil.dll は DXIL に署名する（署名の無い DXIL は PSO を作れない）。
+       git には入れない（FW12-LIB-001 の外部のライブラリでなく、Windows SDK の物を使う）。写すのは変わったときだけ -->
+  <ItemGroup Condition="'$(EngineDebugTools)' == 'true' and ('$(FrameworkProjectRole)' == '' or '$(FrameworkProjectRole)' == 'Engine')">
+    <CopyFileToFolders Include="$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxcompiler.dll;$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll">
+      <DestinationFolders>$(OutDir)</DestinationFolders>
+      <Visible>false</Visible>
+    </CopyFileToFolders>
+  </ItemGroup>
+
+  <!-- Debug の道具のアイコン（EngineAssets/Editor/Icons/*.png。8c-2c）を、実行ファイルの隣の EngineAssets/Editor/Icons/ に写す。読むのは EditorIcons
+       （ENGINE_DEBUG_TOOLS の中だけ）なので、Debug のときだけ写す（Release の出力と配る zip には入らない。FW12-AST-002）。作り方は Tools/Icons/make_editor_icons.py。
+       消したファイルは、出力のフォルダに残る（上の Assets/ と同じ） -->
+  <ItemGroup Condition="'$(EngineDebugTools)' == 'true' and ('$(FrameworkProjectRole)' == '' or '$(FrameworkProjectRole)' == 'Engine')">
+    <CopyFileToFolders Include="$(MSBuildThisFileDirectory)EngineAssets\Editor\Icons\*.png">
+      <DestinationFolders>$(OutDir)EngineAssets\Editor\Icons\</DestinationFolders>
+      <Visible>false</Visible>
+    </CopyFileToFolders>
+  </ItemGroup>
+
+  <!-- .vcxproj に文字セットの指定が書き込まれると Directory.Build.props の Unicode が効かなくなるので、ビルドを止めて知らせる -->
+  <Target Name="CheckFrameworkBuildSettings" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(CharacterSet)' != 'Unicode'"
+           Text="CharacterSet が '$(CharacterSet)' になっている。.vcxproj から &lt;CharacterSet&gt; の行を消す（Directory.Build.props で Unicode にしている。PLT-WIN-005）。" />
+  </Target>
+  <!-- エディターの「この版について」（ヘルプのメニュー。エンジン化の E0b）に出す、ビルドのコミットと構成を、中間のフォルダの FrameworkBuildInfo.generated.h に書く。
+       Debug と Development だけ（Release はエディターが無い）。git が無いか、git の外のフォルダなら "unknown"。中身が変わったときだけ書くので、
+       コミットが同じなら読む .cpp（Source/Engine/DebugTools/BuildInfo.cpp）はコンパイルし直さない -->
+  <PropertyGroup Condition="'$(EngineDebugTools)' == 'true' and '$(FrameworkIsEngineProject)' == 'true' and ('$(FrameworkProjectRole)' == '' or '$(FrameworkProjectRole)' == 'Engine')">
+    <FrameworkBuildInfoDir>$(IntDir)Generated\</FrameworkBuildInfoDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(FrameworkBuildInfoDir)' != ''">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(FrameworkBuildInfoDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <Target Name="WriteFrameworkBuildInfo" BeforeTargets="ClCompile" Condition="'$(FrameworkBuildInfoDir)' != ''">
+    <Exec Command="git rev-parse --short=10 HEAD" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true" EchoOff="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="FrameworkBuildCommit" />
+      <Output TaskParameter="ExitCode" PropertyName="FrameworkBuildCommitExitCode" />
+    </Exec>
+    <PropertyGroup>
+      <FrameworkBuildCommit Condition="'$(FrameworkBuildCommitExitCode)' != '0' or '$(FrameworkBuildCommit)' == ''">unknown</FrameworkBuildCommit>
+    </PropertyGroup>
+    <MakeDir Directories="$(FrameworkBuildInfoDir)" />
+    <!-- Lines の ; は行の区切りなので、C++ の ; は %3B と書く -->
+    <WriteLinesToFile File="$(FrameworkBuildInfoDir)FrameworkBuildInfo.generated.h" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="#pragma once;inline constexpr char kFrameworkBuildCommit[] = &quot;$(FrameworkBuildCommit)&quot;%3B;inline constexpr char kFrameworkBuildConfiguration[] = &quot;$(Configuration)&quot;%3B" />
+  </Target>
+  <!-- PCH を作る .cpp（/Yc。エンジン化の E0 ⑤）。PCH を使うときだけビルドに入れる（.vcxproj には書かない） -->
+  <ItemGroup Condition="'$(FrameworkUsePch)' == 'true' and '$(FrameworkIsEngineProject)' == 'true'">
+    <ClCompile Include="Source\Pch\FrameworkPch.cpp">
+      <PrecompiledHeader>Create</PrecompiledHeader>
+    </ClCompile>
+  </ItemGroup>
+  <!-- Engine.dll が出す関数（エンジン化の E4 ①。ADR-0009）。Engine の .obj をコンパイルした後、リンクの前に、Tools/MakeExports/make_exports.py が .obj の記号から
+       .def（Engine:: と Hub の Math の hub:: の関数）を中間のフォルダに作り、リンカーに渡す。Engine のヘッダーに dllexport を書かない。Python 3 が要る（PATH の python） -->
+  <PropertyGroup Condition="'$(FrameworkSplitModules)' == 'true' and '$(FrameworkProjectRole)' == 'Engine'">
+    <FrameworkExportsDef>$(IntDir)Engine.def</FrameworkExportsDef>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(FrameworkExportsDef)' != ''">
+    <Link>
+      <ModuleDefinitionFile>$(FrameworkExportsDef)</ModuleDefinitionFile>
+    </Link>
+  </ItemDefinitionGroup>
+  <Target Name="MakeFrameworkExports" AfterTargets="ClCompile" BeforeTargets="Link" Condition="'$(FrameworkExportsDef)' != ''">
+    <Exec Command="python -I &quot;$(MSBuildThisFileDirectory)Tools\MakeExports\make_exports.py&quot; --objdir &quot;$(IntDir).&quot; --dumpbin &quot;$(VCToolsInstallDir)bin\Hostx64\x64\dumpbin.exe&quot; --out &quot;$(FrameworkExportsDef)&quot; --jobs $(FrameworkCompileProcesses)" />
+  </Target>
+</Project>

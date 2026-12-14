@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Game のプロジェクト（Source/Game/ と Assets のシェーダー）。Debug と Development は Game.dll（入口は Source/Game/GameEntry.cpp）、
+  Release は静的ライブラリ（1 つの exe に入れる）。Engine の口は Engine.dll の .def（Release は Engine の静的ライブラリ）から使う。
+  共通のビルド設定（C++20、/W4、/utf-8、Unicode など）と、3 つのプロジェクト（Engine・Game・DirectX12_Framework）の分け方（FrameworkProjectRole）は
+  Directory.Build.props と Directory.Build.targets にある（エンジン化の E4 ①。ADR-0009）。
+  ここには LanguageStandard、WarningLevel、SDLCheck、ConformanceMode、CharacterSet を書かない（書くとこちらが優先される）。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Development|x64">
+      <Configuration>Development</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <ItemGroup>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Source\Game\GameActions.h" />
+    <ClInclude Include="Source\Game\Fishing\FishingTuning.h" />
+    <ClInclude Include="Source\Game\Sounds\GameSounds.h" />
+    <ClInclude Include="Source\Game\River\RiverSoundSpots.h" />
+    <ClInclude Include="Source\Game\River\RiverSpray.h" />
+    <ClInclude Include="Source\Game\River\RiverWaterfalls.h" />
+    <ClInclude Include="Source\Game\River\RiverAmbience.h" />
+    <ClInclude Include="Source\Game\River\CallRhythm.h" />
+    <ClInclude Include="Source\Game\River\LifeAmbience.h" />
+    <ClInclude Include="Source\Game\Player\FootstepCadence.h" />
+    <ClInclude Include="Source\Game\Player\JumpMotion.h" />
+    <ClInclude Include="Source\Game\Player\SeatMotion.h" />
+    <ClInclude Include="Source\Game\GameInput.h" />
+    <ClInclude Include="Source\Game\GameMain.h" />
+    <ClInclude Include="Source\Game\GameVersion.h" />
+    <ClInclude Include="Source\Game\GameUi.h" />
+    <ClInclude Include="Source\Game\Player\FirstPersonWalker.h" />
+    <ClInclude Include="Source\Game\Player\ValleyWalkRules.h" />
+    <ClInclude Include="Source\Game\Camp\CampLayout.h" />
+    <ClInclude Include="Source\Game\Camp\CampSite.h" />
+    <ClInclude Include="Source\Game\Camp\CampRest.h" />
+    <ClInclude Include="Source\Game\Camp\CampReturn.h" />
+    <ClInclude Include="Source\Game\Camp\CampReturnRules.h" />
+    <ClInclude Include="Source\Game\Day\DayClock.h" />
+    <ClInclude Include="Source\Game\Day\MorningMist.h" />
+    <ClInclude Include="Source\Game\Day\DayCycle.h" />
+    <ClInclude Include="Source\Game\Day\Weather.h" />
+    <ClInclude Include="Source\Game\Camp\CampTarp.h" />
+    <ClInclude Include="Source\Game\Camp\FishBasket.h" />
+    <ClInclude Include="Source\Game\Camp\FishCooking.h" />
+    <ClInclude Include="Source\Game\Day\WeatherEffects.h" />
+    <ClInclude Include="Source\Game\Day\GameSave.h" />
+    <ClInclude Include="Source\Game\Items\FlashlightPresets.h" />
+    <ClInclude Include="Source\Game\Items\HandItems.h" />
+    <ClInclude Include="Source\Game\Items\ItemRing.h" />
+    <ClInclude Include="Source\Game\Camp\CampFire.h" />
+    <ClInclude Include="Source\Game\Camp\CampFireStones.h" />
+    <ClInclude Include="Source\Game\Camp\CampFireTextures.h" />
+    <ClInclude Include="Source\Game\Fishing\FishingBite.h" />
+    <ClInclude Include="Source\Game\Fishing\FishingCast.h" />
+    <ClInclude Include="Source\Game\Fishing\FishingRod.h" />
+    <ClInclude Include="Source\Game\Fishing\FishSpecies.h" />
+    <ClInclude Include="Source\Game\Fishing\FishingJournal.h" />
+    <ClInclude Include="Source\Game\Fishing\JournalScreen.h" />
+    <ClInclude Include="Source\Game\River\RiverFlowField.h" />
+    <ClInclude Include="Source\Game\River\ValleyData.h" />
+    <ClInclude Include="Source\Game\River\ValleyRocks.h" />
+    <ClInclude Include="Source\Game\River\ForestBarkTextures.h" />
+    <ClInclude Include="Source\Game\River\ValleyForest.h" />
+    <ClInclude Include="Source\Game\River\ValleyForestMeshes.h" />
+    <ClInclude Include="Source\Game\River\ValleyForestScene.h" />
+    <ClInclude Include="Source\Game\River\ValleyNoise.h" />
+    <ClInclude Include="Source\Game\River\ValleyTrails.h" />
+    <ClInclude Include="Source\Game\River\RiverShallowWater.h" />
+    <ClInclude Include="Source\Game\River\RiverWaterSimulation.h" />
+    <ClInclude Include="Source\Game\River\ValleyTerrain.h" />
+    <ClInclude Include="Source\Game\SceneFlow.h" />
+    <ClInclude Include="Source\Game\SceneryTuning.h" />
+    <ClInclude Include="Source\Game\Scenes\LoadingScene.h" />
+    <ClInclude Include="Source\Game\Scenes\RiverScene.h" />
+    <ClInclude Include="Source\Game\Scenes\FrameTimeLog.h" />
+    <ClInclude Include="Source\Game\Scenes\ShotView.h" />
+    <ClInclude Include="Source\Game\Ui\BindingNames.h" />
+    <ClInclude Include="Source\Game\Ui\CampReturnConfirm.h" />
+    <ClInclude Include="Source\Game\Ui\GuideRouting.h" />
+    <ClInclude Include="Source\Game\Ui\KeyBindingsPanel.h" />
+    <ClInclude Include="Source\Game\Ui\MenuButtons.h" />
+    <ClInclude Include="Source\Game\Ui\OptionsMenu.h" />
+    <ClInclude Include="Source\Game\Ui\OptionsPause.h" />
+    <ClInclude Include="Source\Game\Scenes\TitleScene.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Source\Game\GameEntry.cpp" />
+    <ClCompile Include="Source\Game\GameInput.cpp" />
+    <ClCompile Include="Source\Game\GameMain.cpp" />
+    <ClCompile Include="Source\Game\Sounds\GameSounds.cpp" />
+    <ClCompile Include="Source\Game\River\RiverSoundSpots.cpp" />
+    <ClCompile Include="Source\Game\River\RiverSpray.cpp" />
+    <ClCompile Include="Source\Game\River\RiverWaterfalls.cpp" />
+    <ClCompile Include="Source\Game\River\RiverAmbience.cpp" />
+    <ClCompile Include="Source\Game\River\LifeAmbience.cpp" />
+    <ClCompile Include="Source\Game\Player\FootstepCadence.cpp" />
+    <ClCompile Include="Source\Game\GameUi.cpp" />
+    <ClCompile Include="Source\Game\Player\FirstPersonWalker.cpp" />
+    <ClCompile Include="Source\Game\Player\ValleyWalkRules.cpp" />
+    <ClCompile Include="Source\Game\Camp\CampLayout.cpp" />
+    <ClCompile Include="Source\Game\Camp\CampSite.cpp" />
+    <ClCompile Include="Source\Game\Camp\CampRest.cpp" />
+    <ClCompile Include="Source\Game\Camp\CampReturn.cpp" />
+    <ClCompile Include="Source\Game\Camp\CampReturnRules.cpp" />
+    <ClCompile Include="Source\Game\Day\DayClock.cpp" />
+    <ClCompile Include="Source\Game\Day\MorningMist.cpp" />
+    <ClCompile Include="Source\Game\Day\MorningMistRules.cpp" />
+    <ClCompile Include="Source\Game\Day\DayCycle.cpp" />
+    <ClCompile Include="Source\Game\Day\Weather.cpp" />
+    <ClCompile Include="Source\Game\Camp\CampTarp.cpp" />
+    <ClCompile Include="Source\Game\Camp\FishBasket.cpp" />
+    <ClCompile Include="Source\Game\Camp\FishCooking.cpp" />
+    <ClCompile Include="Source\Game\Day\WeatherEffects.cpp" />
+    <ClCompile Include="Source\Game\Day\GameSave.cpp" />
+    <ClCompile Include="Source\Game\Items\HandItems.cpp" />
+    <ClCompile Include="Source\Game\Items\ItemRing.cpp" />
+    <ClCompile Include="Source\Game\Camp\CampFire.cpp" />
+    <ClCompile Include="Source\Game\Camp\CampFireStones.cpp" />
+    <ClCompile Include="Source\Game\Camp\CampFireTextures.cpp" />
+    <ClCompile Include="Source\Game\Fishing\FishingBite.cpp" />
+    <ClCompile Include="Source\Game\Fishing\FishingCast.cpp" />
+    <ClCompile Include="Source\Game\Fishing\FishingRod.cpp" />
+    <ClCompile Include="Source\Game\Fishing\FishSpecies.cpp" />
+    <ClCompile Include="Source\Game\Fishing\FishingJournal.cpp" />
+    <ClCompile Include="Source\Game\Fishing\JournalScreen.cpp" />
+    <ClCompile Include="Source\Game\River\RiverFlowField.cpp" />
+    <ClCompile Include="Source\Game\River\ValleyData.cpp" />
+    <ClCompile Include="Source\Game\River\ValleyRocks.cpp" />
+    <ClCompile Include="Source\Game\River\ForestBarkTextures.cpp" />
+    <ClCompile Include="Source\Game\River\ValleyForest.cpp" />
+    <ClCompile Include="Source\Game\River\ValleyForestMeshes.cpp" />
+    <ClCompile Include="Source\Game\River\ValleyForestScene.cpp" />
+    <ClCompile Include="Source\Game\River\ValleyTrails.cpp" />
+    <ClCompile Include="Source\Game\River\RiverShallowWater.cpp" />
+    <ClCompile Include="Source\Game\River\RiverWaterSimulation.cpp" />
+    <ClCompile Include="Source\Game\River\ValleyTerrain.cpp" />
+    <ClCompile Include="Source\Game\SceneFlow.cpp" />
+    <ClCompile Include="Source\Game\Scenes\LoadingScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\RiverScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\ShotView.cpp" />
+    <ClCompile Include="Source\Game\Ui\BindingNames.cpp" />
+    <ClCompile Include="Source\Game\Ui\CampReturnConfirm.cpp" />
+    <ClCompile Include="Source\Game\Ui\KeyBindingsPanel.cpp" />
+    <ClCompile Include="Source\Game\Ui\MenuButtons.cpp" />
+    <ClCompile Include="Source\Game\Ui\OptionsMenu.cpp" />
+    <ClCompile Include="Source\Game\Ui\OptionsPause.cpp" />
+    <ClCompile Include="Source\Game\Scenes\TitleScene.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="Assets\Shaders\River\RiverShallowWaterCS.hlsl" />
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{8D4B2F61-7C3A-4E95-B1D8-6A0F2E5C9B74}</ProjectGuid>
+    <RootNamespace>Game</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <FrameworkProjectRole>Game</FrameworkProjectRole>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <!-- Development: 最適化ありで、エディター（ENGINE_DEBUG_TOOLS）とアサートを使う構成（エンジン化の E0 ③）。リンクを速くするため、全体の最適化（LTCG）はしない。
+       ランタイムは /MD（配らない構成。Directory.Build.props は Release だけを /MT にする）。定義と D3D12 のデバッグレイヤーは Directory.Build.props -->
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Development|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Development'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ProjectReference Include="Engine.vcxproj">
+      <Project>{3C1E7A52-9B4D-4F6E-8A21-5D7C0B9E4F13}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

@@ -1,0 +1,9 @@
+# 外部のライブラリは直さないので、保存したときにエディタが中身を変えないようにする（FW-LIB-001）。
+# root = true は付けない（ほかの設定は、ルートの .editorconfig を引き継ぐ）
+
+[*]
+charset = unset
+insert_final_newline = unset
+trim_trailing_whitespace = false
+indent_style = unset
+indent_size = unset

@@ -1,0 +1,74 @@
+# 改行コードと差分の扱い（CMN-GIT-002: 最初のコミットに必ず含める）
+# リポジトリ内は LF で保存し、作業ツリーでは各マシンの設定に従う。
+# DirectX12_Framework（FW12）の .gitattributes と同じ形にする（FW12 の写しを入れたときに食い違わないように）。
+* text=auto
+
+# テキスト
+*.md      text
+*.txt     text
+*.json    text
+*.jsonc   text
+*.yml     text
+*.yaml    text
+*.xml     text
+*.html    text
+*.css     text
+*.js      text
+*.h       text diff=cpp
+*.hpp     text diff=cpp
+*.inl     text diff=cpp
+*.c       text diff=cpp
+*.cpp     text diff=cpp
+*.hlsl    text
+*.hlsli   text
+
+# LF 固定（スクリプト）
+*.py      text eol=lf
+*.sh      text eol=lf
+
+# CRLF 固定（Visual Studio と Windows 専用のファイル）
+*.sln      text eol=crlf
+*.slnx     text eol=crlf
+*.vcxproj  text eol=crlf
+*.vcxitems text eol=crlf
+*.filters  text eol=crlf
+*.props    text eol=crlf
+*.targets  text eol=crlf
+*.bat      text eol=crlf
+*.cmd      text eol=crlf
+*.ps1      text eol=crlf
+
+# バイナリ
+*.r32   binary
+*.r8    binary
+*.rg32  binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.bmp   binary
+*.webp  binary
+*.dds   binary
+*.tga   binary
+*.hdr   binary
+*.exr   binary
+*.psd   binary
+*.fbx   binary
+*.pmx   binary
+*.vmd   binary
+*.glb   binary
+*.bin   binary
+*.wav   binary
+*.ogg   binary
+*.mp3   binary
+*.flac  binary
+*.m4a   binary
+*.wma   binary
+*.ttf   binary
+*.otf   binary
+*.cso   binary
+*.pdf   binary
+*.zip   binary
+*.exe   binary
+*.dll   binary
+*.lib   binary

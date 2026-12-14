@@ -1,0 +1,71 @@
+# GameDevHub の C++ の書式の設定（clang-format）。CPP-BLD-004 により、C++ のソース（.h / .cpp）をこの設定で整形する。
+# clang-format 22 以降が必要（Visual Studio 2026 に付属。VS 2022 付属の 19 では BreakBeforeCloseBracketFunction と
+# AllowShortNamespacesOnASingleLine が unknown key になり、1 本も整形されない）。
+# 各キーの意味と値を選んだ理由は Knowledge/Cpp/cpp-guide-clang-format.md にある。HLSL はこの設定の対象外。
+---
+Language: Cpp
+BasedOnStyle: Microsoft
+Standard: c++20
+IndentWidth: 4
+ContinuationIndentWidth: 4
+UseTab: Never
+ColumnLimit: 0
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterCaseLabel: false
+  AfterClass: false
+  AfterControlStatement: Never
+  AfterEnum: false
+  AfterFunction: false
+  AfterNamespace: false
+  AfterStruct: false
+  AfterUnion: false
+  AfterExternBlock: false
+  BeforeCatch: false
+  BeforeElse: true
+  BeforeLambdaBody: false
+  BeforeWhile: false
+  IndentBraces: false
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+  SplitEmptyNamespace: false
+AccessModifierOffset: -4
+NamespaceIndentation: All
+IndentCaseLabels: false
+PointerAlignment: Left
+DerivePointerAlignment: false
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Never
+AllowShortEnumsOnASingleLine: false
+AllowShortLambdasOnASingleLine: All
+AllowShortNamespacesOnASingleLine: true
+BreakConstructorInitializers: BeforeComma
+PackConstructorInitializers: CurrentLine
+ConstructorInitializerIndentWidth: 4
+BreakTemplateDeclarations: Yes
+SpaceAfterTemplateKeyword: true
+Cpp11BracedListStyle: false
+SortIncludes: Never
+IncludeBlocks: Preserve
+SpaceBeforeParens: ControlStatements
+# BlockIndent は引数の手動の改行を結合するので使わない。) を独立させるのは次のキーで行う
+AlignAfterOpenBracket: DontAlign
+BreakBeforeCloseBracketFunction: true
+AlignTrailingComments: true
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignConsecutiveShortCaseStatements:
+  Enabled: true
+FixNamespaceComments: true
+MaxEmptyLinesToKeep: 1
+EmptyLineBeforeAccessModifier: Leave
+EmptyLineAfterAccessModifier: Leave
+InsertNewlineAtEOF: true
+ReflowComments: false
+SpacesBeforeTrailingComments: 1
+AlignEscapedNewlines: DontAlign
+AlignOperands: DontAlign
+...

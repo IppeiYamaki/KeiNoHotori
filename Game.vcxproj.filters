@@ -1,0 +1,451 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Assets\Shaders">
+      <UniqueIdentifier>{eb7107bf-1514-4aeb-967a-88b9a53414e7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Assets\Shaders\River">
+      <UniqueIdentifier>{cfea3d97-f400-4724-a4e8-7fe150120cf0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Assets">
+      <UniqueIdentifier>{3f6c0a52-8b1e-5d47-9a63-2c7d1e4f8b90}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source">
+      <UniqueIdentifier>{b5d27b80-124b-5ce5-9956-e8a926cb3af2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game">
+      <UniqueIdentifier>{956498cb-45f5-5b3e-b7be-5100b1a0d7cc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Player">
+      <UniqueIdentifier>{a4e2c6d1-3b7f-4f19-92c8-6e1d0b7f54a3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Camp">
+      <UniqueIdentifier>{117555b9-83d4-471a-bc42-7d31a07477a2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Day">
+      <UniqueIdentifier>{e56f956c-2cab-4d13-862b-d7ed854bfe35}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Items">
+      <UniqueIdentifier>{ae720c24-7f40-45b3-9345-caeded5b17af}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Sounds">
+      <UniqueIdentifier>{c557a94f-75a9-4da5-8e19-07de1d772145}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Fishing">
+      <UniqueIdentifier>{d3f08b27-6c14-4e5a-b9a1-2c7e40f19d36}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\River">
+      <UniqueIdentifier>{7c1f3a52-9e64-4b0d-8a27-5d3e6f10c2b4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Scenes">
+      <UniqueIdentifier>{2d18888a-e407-5f68-842e-d1d4e92f2e52}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Ui">
+      <UniqueIdentifier>{8c6aed49-4e8b-43dd-97bc-f5cfaeff2a32}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Source\Game\GameEntry.cpp">
+      <Filter>Source\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\GameInput.cpp">
+      <Filter>Source\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\GameMain.cpp">
+      <Filter>Source\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\GameUi.cpp">
+      <Filter>Source\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Player\FirstPersonWalker.cpp">
+      <Filter>Source\Game\Player</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Player\ValleyWalkRules.cpp">
+      <Filter>Source\Game\Player</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Sounds\GameSounds.cpp">
+      <Filter>Source\Game\Sounds</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\RiverSoundSpots.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\RiverSpray.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\RiverWaterfalls.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\RiverAmbience.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\LifeAmbience.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Player\FootstepCadence.cpp">
+      <Filter>Source\Game\Player</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\CampLayout.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\CampSite.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\CampRest.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\CampReturn.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\CampReturnRules.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Day\DayClock.cpp">
+      <Filter>Source\Game\Day</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Day\MorningMist.cpp">
+      <Filter>Source\Game\Day</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Day\MorningMistRules.cpp">
+      <Filter>Source\Game\Day</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Day\DayCycle.cpp">
+      <Filter>Source\Game\Day</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Day\Weather.cpp">
+      <Filter>Source\Game\Day</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\CampTarp.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\FishBasket.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\FishCooking.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Day\WeatherEffects.cpp">
+      <Filter>Source\Game\Day</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Day\GameSave.cpp">
+      <Filter>Source\Game\Day</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Items\HandItems.cpp">
+      <Filter>Source\Game\Items</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Items\ItemRing.cpp">
+      <Filter>Source\Game\Items</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\CampFire.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\CampFireStones.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Camp\CampFireTextures.cpp">
+      <Filter>Source\Game\Camp</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Fishing\FishingBite.cpp">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Fishing\FishingCast.cpp">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Fishing\FishingRod.cpp">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Fishing\FishSpecies.cpp">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Fishing\FishingJournal.cpp">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Fishing\JournalScreen.cpp">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\RiverFlowField.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\ValleyRocks.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\ForestBarkTextures.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\ValleyForest.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\ValleyForestMeshes.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\ValleyForestScene.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\ValleyTrails.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\RiverShallowWater.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\RiverWaterSimulation.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\ValleyData.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\River\ValleyTerrain.cpp">
+      <Filter>Source\Game\River</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\SceneFlow.cpp">
+      <Filter>Source\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\LoadingScene.cpp">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\ShotView.cpp">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Ui\BindingNames.cpp">
+      <Filter>Source\Game\Ui</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Ui\CampReturnConfirm.cpp">
+      <Filter>Source\Game\Ui</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Ui\KeyBindingsPanel.cpp">
+      <Filter>Source\Game\Ui</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Ui\MenuButtons.cpp">
+      <Filter>Source\Game\Ui</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Ui\OptionsMenu.cpp">
+      <Filter>Source\Game\Ui</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Ui\OptionsPause.cpp">
+      <Filter>Source\Game\Ui</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\RiverScene.cpp">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\TitleScene.cpp">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Source\Game\GameActions.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\GameInput.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\GameMain.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\GameVersion.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\GameUi.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Player\FirstPersonWalker.h">
+      <Filter>Source\Game\Player</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Player\ValleyWalkRules.h">
+      <Filter>Source\Game\Player</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Fishing\FishingTuning.h">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Sounds\GameSounds.h">
+      <Filter>Source\Game\Sounds</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\RiverSoundSpots.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\RiverSpray.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\RiverWaterfalls.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\RiverAmbience.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\CallRhythm.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\LifeAmbience.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Player\FootstepCadence.h">
+      <Filter>Source\Game\Player</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Player\JumpMotion.h">
+      <Filter>Source\Game\Player</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Player\SeatMotion.h">
+      <Filter>Source\Game\Player</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\CampLayout.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\CampSite.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\CampRest.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\CampReturn.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\CampReturnRules.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Day\DayClock.h">
+      <Filter>Source\Game\Day</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Day\MorningMist.h">
+      <Filter>Source\Game\Day</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Day\DayCycle.h">
+      <Filter>Source\Game\Day</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Day\Weather.h">
+      <Filter>Source\Game\Day</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\CampTarp.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\FishBasket.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\FishCooking.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Day\WeatherEffects.h">
+      <Filter>Source\Game\Day</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Day\GameSave.h">
+      <Filter>Source\Game\Day</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Items\FlashlightPresets.h">
+      <Filter>Source\Game\Items</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Items\HandItems.h">
+      <Filter>Source\Game\Items</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Items\ItemRing.h">
+      <Filter>Source\Game\Items</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\CampFire.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\CampFireStones.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Camp\CampFireTextures.h">
+      <Filter>Source\Game\Camp</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Fishing\FishingBite.h">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Fishing\FishingCast.h">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Fishing\FishingRod.h">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Fishing\FishSpecies.h">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Fishing\FishingJournal.h">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Fishing\JournalScreen.h">
+      <Filter>Source\Game\Fishing</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\RiverFlowField.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\ValleyRocks.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\ForestBarkTextures.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\ValleyForest.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\ValleyForestMeshes.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\ValleyForestScene.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\ValleyNoise.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\ValleyTrails.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\RiverShallowWater.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\RiverWaterSimulation.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\ValleyData.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\River\ValleyTerrain.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\SceneryTuning.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\SceneFlow.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\LoadingScene.h">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\FrameTimeLog.h">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Ui\BindingNames.h">
+      <Filter>Source\Game\Ui</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Ui\CampReturnConfirm.h">
+      <Filter>Source\Game\Ui</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Ui\GuideRouting.h">
+      <Filter>Source\Game\Ui</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Ui\KeyBindingsPanel.h">
+      <Filter>Source\Game\Ui</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Ui\MenuButtons.h">
+      <Filter>Source\Game\Ui</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Ui\OptionsMenu.h">
+      <Filter>Source\Game\Ui</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Ui\OptionsPause.h">
+      <Filter>Source\Game\Ui</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\ShotView.h">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\RiverScene.h">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\TitleScene.h">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="Assets\Shaders\River\RiverShallowWaterCS.hlsl">
+      <Filter>Assets\Shaders\River</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+  </ItemGroup>
+</Project>

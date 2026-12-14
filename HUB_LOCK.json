@@ -1,0 +1,8 @@
+{
+  "hub": "IppeiYamaki/GameDevHub",
+  "updated": "2026-09-26",
+  "modules": {
+    "engine-math": { "version": "0.1.0", "hubCommit": "5d3f886559f0506d4733cae340706735ecfc68ce", "path": "External/Hub/Engine/Math" }
+  },
+  "vcpkg": []
+}

@@ -1,0 +1,18 @@
+{
+  "id": "engine-math",
+  "name": "Math",
+  "kind": "module",
+  "version": "0.1.0",
+  "status": "experimental",
+  "summary": "Vector2/3/4、Quaternion、Matrix の値型。DirectXMath の上の薄いラッパーで、左手系・Y が上・行ベクトル（v * M）",
+  "dependencies": {
+    "hub": [],
+    "vcpkg": [],
+    "system": ["DirectXMath (Windows SDK)"]
+  },
+  "tags": ["math"],
+  "keywords": ["math", "vector", "quaternion", "matrix", "DirectXMath", "left-handed", "row vector", "ベクトル", "クォータニオン", "行列", "座標系", "左手系"],
+  "rules": ["DX11-MATH-001", "CPP-CLS-009", "HUB-DEP-002"],
+  "public": ["MathConstants.h", "Vector2.h", "Vector3.h", "Vector4.h", "Quaternion.h", "Matrix.h"],
+  "verifiedIn": []
+}

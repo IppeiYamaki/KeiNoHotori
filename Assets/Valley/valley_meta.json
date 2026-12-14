@@ -1,0 +1,43 @@
+{
+  "version": "V4-2026-11-17",
+  "width": 181,
+  "height": 351,
+  "cellSize": 1,
+  "origin": "北西の角。x は東、z は南。行は北から南",
+  "files": {
+    "height": {
+      "name": "valley_height.r32",
+      "format": "float32 little-endian, m"
+    },
+    "water": {
+      "name": "valley_water.r32",
+      "format": "float32 little-endian, m。水の無い所は -1000"
+    },
+    "walk": {
+      "name": "valley_walk.r8",
+      "format": "uint8, 0 か 255"
+    },
+    "flow": {
+      "name": "valley_flow.rg32",
+      "format": "float32 × 2（x の速さ、z の速さ。m/s）little-endian"
+    },
+    "flowDepth": {
+      "name": "valley_flowdepth.r32",
+      "format": "float32 little-endian, m（焼いた水深）"
+    },
+    "foam": {
+      "name": "valley_foam.r8",
+      "format": "uint8, 0〜255（泡の多さ）"
+    }
+  },
+  "flowParams": {
+    "dt": 0.1,
+    "steps": 6000,
+    "averageSteps": 400,
+    "gravity": 9.81,
+    "roughness": 0.08,
+    "inflowMain": 3,
+    "inflowStream": 0.06,
+    "wetDepth": 0.02
+  }
+}

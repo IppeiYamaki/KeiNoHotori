@@ -1,0 +1,46 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.0.0.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DirectX12_Game01", "DirectX12_Game01.vcxproj", "{D4577DFA-FB5C-4E92-B7B6-EAB8165FFFF3}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Engine", "Engine.vcxproj", "{3C1E7A52-9B4D-4F6E-8A21-5D7C0B9E4F13}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Game", "Game.vcxproj", "{8D4B2F61-7C3A-4E95-B1D8-6A0F2E5C9B74}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Math", "External\Hub\Engine\Math\Math.vcxitems", "{9A0FDC58-2868-4291-8828-A85C2F0EF5D1}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Development|x64 = Development|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{D4577DFA-FB5C-4E92-B7B6-EAB8165FFFF3}.Debug|x64.ActiveCfg = Debug|x64
+		{D4577DFA-FB5C-4E92-B7B6-EAB8165FFFF3}.Debug|x64.Build.0 = Debug|x64
+		{D4577DFA-FB5C-4E92-B7B6-EAB8165FFFF3}.Development|x64.ActiveCfg = Development|x64
+		{D4577DFA-FB5C-4E92-B7B6-EAB8165FFFF3}.Development|x64.Build.0 = Development|x64
+		{D4577DFA-FB5C-4E92-B7B6-EAB8165FFFF3}.Release|x64.ActiveCfg = Release|x64
+		{D4577DFA-FB5C-4E92-B7B6-EAB8165FFFF3}.Release|x64.Build.0 = Release|x64
+		{3C1E7A52-9B4D-4F6E-8A21-5D7C0B9E4F13}.Debug|x64.ActiveCfg = Debug|x64
+		{3C1E7A52-9B4D-4F6E-8A21-5D7C0B9E4F13}.Debug|x64.Build.0 = Debug|x64
+		{3C1E7A52-9B4D-4F6E-8A21-5D7C0B9E4F13}.Development|x64.ActiveCfg = Development|x64
+		{3C1E7A52-9B4D-4F6E-8A21-5D7C0B9E4F13}.Development|x64.Build.0 = Development|x64
+		{3C1E7A52-9B4D-4F6E-8A21-5D7C0B9E4F13}.Release|x64.ActiveCfg = Release|x64
+		{3C1E7A52-9B4D-4F6E-8A21-5D7C0B9E4F13}.Release|x64.Build.0 = Release|x64
+		{8D4B2F61-7C3A-4E95-B1D8-6A0F2E5C9B74}.Debug|x64.ActiveCfg = Debug|x64
+		{8D4B2F61-7C3A-4E95-B1D8-6A0F2E5C9B74}.Debug|x64.Build.0 = Debug|x64
+		{8D4B2F61-7C3A-4E95-B1D8-6A0F2E5C9B74}.Development|x64.ActiveCfg = Development|x64
+		{8D4B2F61-7C3A-4E95-B1D8-6A0F2E5C9B74}.Development|x64.Build.0 = Development|x64
+		{8D4B2F61-7C3A-4E95-B1D8-6A0F2E5C9B74}.Release|x64.ActiveCfg = Release|x64
+		{8D4B2F61-7C3A-4E95-B1D8-6A0F2E5C9B74}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(SharedMSBuildProjectFiles) = preSolution
+		External\Hub\Engine\Math\Math.vcxitems*{3c1e7a52-9b4d-4f6e-8a21-5d7c0b9e4f13}*SharedItemsImports = 4
+		External\Hub\Engine\Math\Math.vcxitems*{9a0fdc58-2868-4291-8828-a85c2f0ef5d1}*SharedItemsImports = 9
+	EndGlobalSection
+EndGlobal

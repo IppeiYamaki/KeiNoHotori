@@ -1,0 +1,54 @@
+# Tools/Package/Notices.txt: 配る物の NOTICES.txt の元（FW12-AST-002。手で保つ）。
+# Package-Release.ps1 が、# で始まる行を除き、{GameTitle} を埋め、改行を CRLF、文字を BOM 付き UTF-8 にして NOTICES.txt にする。
+# 決まり:
+# - 項目は、Release の exe に入る外部のライブラリ（FW12-LIB-001）ごとに 1 つ。許諾文は、ライブラリの LICENSE から原文のまま写す。
+# - 項目ごとに「対象: Source/ThirdParty/<フォルダ>」の行を書く。台本は Source/ThirdParty のフォルダの全部が、「対象:」か下の「Release に入らない:」のどちらか 1 つにあることを確かめる。
+# - 表示を求める素材（Assets/README.md の表の、自作でない物。CC BY など）を足したら、同じコミットで項目を足す（台本は確かめない）。
+# Release に入らない: Source/ThirdParty/imgui
+{GameTitle} の NOTICES（第三者のソフトウェアの著作権の表示と許諾文）
+
+このソフトウェアには、次の第三者のソフトウェアが入っています。
+それぞれの著作権の表示と許諾文を、原文のまま載せます（英語の原文は訳していません）。
+「対象:」の行は、ソースコードの中で使った所です。
+
+------------------------------------------------------------------------
+Jolt Physics 5.6.0（MIT）
+https://github.com/jrouwe/JoltPhysics（タグ v5.6.0）
+使い方: 取り込んで使う（キャラクターの揺れもの）。
+対象: Source/ThirdParty/JoltPhysics
+
+Copyright 2021 Jorrit Rouwe
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------
+DirectX-Headers v1.616.0（MIT）
+https://github.com/microsoft/DirectX-Headers（タグ v1.616.0）
+使い方: 取り込んで使う（D3D12 の補助のヘッダー d3dx12.h）。
+対象: Source/ThirdParty/DirectX-Headers
+
+Copyright (c) Microsoft Corporation.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

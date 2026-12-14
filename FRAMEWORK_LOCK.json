@@ -1,0 +1,41 @@
+{
+  "framework": "IppeiYamaki/DirectX12_Framework",
+  "commit": "87be9318d715bd88864ceb9acd2f91ca9d17c3c1",
+  "updated": "2026-12-09",
+  "paths": [
+    "Source/Engine",
+    "Source/ThirdParty",
+    "Source/Main.cpp",
+    "Source/Pch",
+    "EngineAssets",
+    "External/Hub",
+    "Tools/Package",
+    "Tools/Icons",
+    "Tools/MakeExports",
+    "Directory.Build.props",
+    "Directory.Build.targets",
+    "HUB_LOCK.json",
+    ".clang-format",
+    ".editorconfig",
+    "Engine.vcxproj",
+    "Engine.vcxproj.filters"
+  ],
+  "renamed": {
+    "README.md": "Docs/Framework/README.md"
+  },
+  "gameOwned": [
+    "Source/Game",
+    "Assets",
+    "DirectX12_Game01.sln",
+    "DirectX12_Game01.vcxproj",
+    "DirectX12_Game01.vcxproj.filters",
+    "Game.vcxproj",
+    "Game.vcxproj.filters",
+    ".gitignore",
+    ".gitattributes"
+  ],
+  "projectFrom": {
+    "DirectX12_Game01.vcxproj": "DirectX12_Framework.vcxproj",
+    "Game.vcxproj": "Game.vcxproj"
+  }
+}

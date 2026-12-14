@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="Globals">
+    <MSBuildAllProjects Condition="'$(MSBuildVersion)' == '' Or '$(MSBuildVersion)' &lt; '16.0'">$(MSBuildAllProjects);$(MSBuildThisFileFullPath)</MSBuildAllProjects>
+    <HasSharedItems>true</HasSharedItems>
+    <ItemsProjectGuid>{9A0FDC58-2868-4291-8828-A85C2F0EF5D1}</ItemsProjectGuid>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <!-- include の起点: Hub では Modules/Cpp/、ゲームでは External/（HUB-MOD-001） -->
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(MSBuildThisFileDirectory)..\..\..\</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ProjectCapability Include="SourceItemsFromImports" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="$(MSBuildThisFileDirectory)MathConstants.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)Vector2.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)Vector3.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)Vector4.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)Quaternion.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)Matrix.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)Detail\DirectXMathBridge.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="$(MSBuildThisFileDirectory)Vector2.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)Vector3.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)Quaternion.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)Matrix.cpp" />
+  </ItemGroup>
+</Project>

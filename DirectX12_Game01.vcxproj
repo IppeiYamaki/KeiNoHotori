@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  実行ファイルのプロジェクト（Source/Main.cpp だけ）。出力は Build/x64/<構成>/DirectX12_Framework.exe（名前と置き場所は E4 の前と同じ）。
+  Debug と Development は Engine.dll を読み、Game.dll を LoadLibrary で読む。Release は Engine と Game を静的にリンクした 1 つの exe（/MT。8i）。
+  共通のビルド設定（C++20、/W4、/utf-8、Unicode など）と、3 つのプロジェクト（Engine・Game・DirectX12_Framework）の分け方（FrameworkProjectRole）は
+  Directory.Build.props と Directory.Build.targets にある（エンジン化の E4 ①。ADR-0009）。
+  ここには LanguageStandard、WarningLevel、SDLCheck、ConformanceMode、CharacterSet を書かない（書くとこちらが優先される）。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Development|x64">
+      <Configuration>Development</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Source\Main.cpp" />
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{D4577DFA-FB5C-4E92-B7B6-EAB8165FFFF3}</ProjectGuid>
+    <RootNamespace>DirectX12Game01</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <FrameworkProjectRole>App</FrameworkProjectRole>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <!-- Development: 最適化ありで、エディター（ENGINE_DEBUG_TOOLS）とアサートを使う構成（エンジン化の E0 ③）。リンクを速くするため、全体の最適化（LTCG）はしない。
+       ランタイムは /MD（配らない構成。Directory.Build.props は Release だけを /MT にする）。定義と D3D12 のデバッグレイヤーは Directory.Build.props -->
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Development|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Development'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+  <!-- Release: Engine と Game の静的ライブラリの .obj を全部入れる（ENGINE_REGISTER_COMPONENT の静的な登録だけを持つ .obj を、リンカーが捨てないように） -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <Link>
+      <AdditionalOptions>/WHOLEARCHIVE:Engine.lib /WHOLEARCHIVE:Game.lib %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+  <!-- Game は、Debug と Development では Game.dll を Source/Main.cpp が LoadLibrary で読むので、リンクしない（ビルドの順のためだけに参照する。
+       リンクすると、実行ファイルが Game.dll を起動のときに掴み、差し替えられない）。Release は静的ライブラリをリンクする -->
+  <ItemGroup>
+    <ProjectReference Include="Engine.vcxproj">
+      <Project>{3C1E7A52-9B4D-4F6E-8A21-5D7C0B9E4F13}</Project>
+    </ProjectReference>
+    <ProjectReference Include="Game.vcxproj">
+      <Project>{8D4B2F61-7C3A-4E95-B1D8-6A0F2E5C9B74}</Project>
+      <LinkLibraryDependencies Condition="'$(Configuration)'!='Release'">false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

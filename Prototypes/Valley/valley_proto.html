@@ -1,0 +1,1158 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>谷の試作</title>
+<style>
+  :root { --bg:#f4f2ec; --panel:#ffffff; --text:#2c2c2a; --muted:#6b6a64; --line:#d6d3c9; --accent:#2e6aa8; --warn:#a32d2d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1d1d1b; --panel:#2a2a27; --text:#e8e6df; --muted:#a9a79f; --line:#44443f; --accent:#85b7eb; --warn:#f09595; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.6 "Yu Gothic UI","Meiryo",sans-serif; }
+  header { padding:10px 16px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:18px; font-weight:500; margin:0; }
+  header span { color:var(--muted); font-size:12px; }
+  main { display:flex; gap:12px; padding:12px 16px; flex-wrap:wrap; align-items:flex-start; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; }
+  #mapWrap { position:relative; max-width:400px; } /* 凡例が増えても 3D の枠が下へ回り込まない幅 */
+  #map { display:block; image-rendering:pixelated; cursor:crosshair; }
+  #view { display:block; width:760px; height:520px; max-width:100%; background:#9fb8c8; border-radius:6px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--text); cursor:pointer; }
+  button.on { border-color:var(--accent); color:var(--accent); }
+  table { border-collapse:collapse; font-size:13px; }
+  td { padding:2px 8px 2px 0; vertical-align:top; }
+  td.v { text-align:right; font-variant-numeric:tabular-nums; }
+  .bad { color:var(--warn); }
+  .muted { color:var(--muted); font-size:12px; }
+  .legend span { display:inline-flex; align-items:center; gap:4px; margin-right:10px; font-size:12px; }
+  .legend i { width:12px; height:12px; display:inline-block; border-radius:2px; }
+  #hud { font-size:12px; color:var(--muted); min-height:1.6em; }
+  .col { display:flex; flex-direction:column; gap:12px; max-width:790px; }
+  .mlist { list-style:none; margin:6px 0 0; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:8px 16px; }
+  @media (max-width:700px) { .mlist { grid-template-columns:1fr; } }
+  .mlist li { display:flex; gap:8px; align-items:flex-start; font-size:13px; line-height:1.5; }
+  .mnum { flex:none; width:22px; height:22px; border-radius:50%; background:#fff; color:#2c2c2a; border:1px solid #b9b6ac; display:inline-flex; align-items:center; justify-content:center; font-weight:600; font-size:12px; }
+  .mlist button { font-size:12px; padding:1px 8px; margin-top:3px; }
+  /* 撮るための表示（?shotmode=1）: 3D だけを窓いっぱいに出す */
+  body.shot header, body.shot #mapWrap, body.shot #markerCard, body.shot #shotsCard, body.shot #statsCard, body.shot .col > .card > .row, body.shot #hud, body.shot #glError { display:none; }
+  body.shot { overflow:hidden; }
+  body.shot main { padding:0; }
+  body.shot .col { max-width:none; }
+  body.shot .card { border:none; padding:0; border-radius:0; background:none; }
+  body.shot #view { width:100vw; height:100vh; max-width:none; border-radius:0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>谷の試作</h1>
+  <span id="ver"></span>
+  <span>上からの地図と 3D。数はどれも推測（地図の案から作った出発点）</span>
+</header>
+<main>
+  <div class="card" id="mapWrap">
+    <div class="row">
+      <button id="bWalk" class="on">歩ける範囲</button>
+      <button id="bContour" class="on">等高線</button>
+      <button id="bMarkers" class="on">印</button>
+      <button id="bFlow" class="on">流れ</button>
+    </div>
+    <div class="muted" id="bakeState">流れを焼いています…</div>
+    <canvas id="map"></canvas>
+    <div class="legend" id="legend"></div>
+    <div class="muted">地図をクリックすると、その場所に立って 3D の一人称で見る</div>
+  </div>
+  <div class="col">
+    <div class="card">
+      <div class="row">
+        <button id="bOrbit" class="on">回して見る</button>
+        <button id="bFps">一人称で歩く</button>
+        <button id="bSound">音を出す</button>
+        <span class="muted">音は「音を出す」で始まる（二股の滝は北から強く、段々の落ち込みと瀬は近くでだけ聞こえる。ヘッドホン向き）。回す: ドラッグ・ホイール・右ドラッグで動かす ／ 歩く: 画面をクリックしてマウスで見回し、WASD で歩く（Shift で 4 倍。Esc で抜ける）</span>
+      </div>
+      <div class="row" id="timeRow"><span class="muted">時刻:</span>
+        <button data-time="morning">朝</button><button data-time="day" class="on">昼</button><button data-time="cloudy">曇り</button><button data-time="evening">夕方</button><button data-time="night">夜</button>
+        <span class="muted">夜は月明かりと星、拠点のランタン</span>
+      </div>
+      <canvas id="view" width="760" height="520"></canvas>
+      <div id="hud"></div>
+      <div id="glError" class="bad" style="font-size:12px"></div>
+    </div>
+    <div class="card" id="markerCard">
+      <div class="row"><b>印の一覧</b><span class="muted">地図の丸の数字の場所。「ここに立つ」で、その場所から一人称で見る</span></div>
+      <ol class="mlist" id="markerList"></ol>
+      <div class="muted" style="margin-top:8px">地図の記号: 濃い緑の丸 = 巨木、茶の線 = 倒木（端の短い線は根返り）、薄い緑 = 藪（笹とシダ）、灰色の塊 = 岩、赤い点と線 = 一人称で立っている所と向き</div>
+    </div>
+    <div class="card" id="shotsCard">
+      <div class="row"><b>見せ場の絵（基準の絵）</b><span class="muted">場所・向き・時刻を決めた絵。「この絵を見る」で再現する。段ごとに同じ絵を撮って見比べる（tests/shots.sh）</span></div>
+      <ol class="mlist" id="shotList"></ol>
+    </div>
+  </div>
+  <div class="card" id="statsCard">
+    <div class="row"><b>数</b></div>
+    <table id="stats"></table>
+    <div class="row" style="margin-top:10px"><b>書き出し</b></div>
+    <div class="row"><button id="bExport">高さ・水・歩ける範囲を書き出す</button></div>
+    <div class="muted">valley_meta.json、valley_height.r32、valley_water.r32、valley_walk.r8 を落とす（形は仮）</div>
+  </div>
+</main>
+<script src="valley_core.js"></script>
+<script>
+"use strict";
+const V = ValleyCore;
+const K = V.KIND;
+const valley = V.buildValley();
+const M = V.measure(valley);
+const { W, H, height, water, kind, walk } = valley;
+document.getElementById("ver").textContent = valley.version;
+
+// ---- 色 ----
+const KIND_COLOR = {};
+KIND_COLOR[K.FOREST] = [70, 104, 56];   // 外の山の森と同じ色合い（谷だけ明るいと箱庭の板に見える）
+KIND_COLOR[K.GRAVEL] = [196, 184, 152];
+KIND_COLOR[K.WATER]  = [52, 104, 160];
+KIND_COLOR[K.CLIFF]  = [112, 112, 104];
+KIND_COLOR[K.CEDAR]  = [58, 88, 50];
+KIND_COLOR[K.CAMP]   = [170, 150, 96];
+KIND_COLOR[K.STREAM] = [70, 130, 180];
+KIND_COLOR[K.ROCK]   = [140, 138, 128];
+KIND_COLOR[K.FALLS]  = [225, 235, 240];
+KIND_COLOR[K.MOSS]   = [78, 108, 56];
+KIND_COLOR[K.STEEP]  = [86, 98, 70];
+KIND_COLOR[K.SHELTER] = [150, 138, 112];
+const KIND_NAME = ["森", "砂利の河原", "川", "崖・岩の帯", "杉（山の上）", "拠点", "沢", "大岩", "滝", "苔の岩", "急斜面・岩の棚", "岩屋の床"];
+const legend = document.getElementById("legend");
+// 凡例は、谷に実際にある種類だけを出す（外した沢などは出さない）
+const kindUsed = new Set(kind);
+KIND_NAME.forEach((n, k) => { if (!kindUsed.has(k)) return; const c = KIND_COLOR[k]; legend.insertAdjacentHTML("beforeend", `<span><i style="background:rgb(${c})"></i>${n}</span>`); });
+
+function waterDepth(i) { return water[i] === V.NO_WATER ? 0 : water[i] - height[i]; }
+function surfaceColor(i) {
+  const k = kind[i];
+  let c = KIND_COLOR[k].slice();
+  if (k === K.WATER || k === K.STREAM) {
+    const d = Math.min(waterDepth(i) / 2.6, 1);
+    c = [Math.round(110 - 70 * d), Math.round(165 - 80 * d), Math.round(190 - 40 * d)];
+  }
+  return c;
+}
+
+// ---- 上からの地図 ----
+const SCALE = 2;
+const map = document.getElementById("map");
+map.width = W * SCALE; map.height = H * SCALE;
+const mctx = map.getContext("2d");
+const opt = { walk: true, contour: true, markers: true, flow: true };
+function drawMap() {
+  const img = mctx.createImageData(W, H);
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+    const i = z * W + x;
+    let c = surfaceColor(i);
+    // 陰影（北西からの光）
+    const hx = height[z * W + Math.min(x + 1, W - 1)] - height[z * W + Math.max(x - 1, 0)];
+    const hz = height[Math.min(z + 1, H - 1) * W + x] - height[Math.max(z - 1, 0) * W + x];
+    let shade = 1 - 0.18 * (hx + hz);
+    shade = Math.max(0.45, Math.min(1.25, shade));
+    if (kind[i] === K.WATER || kind[i] === K.STREAM) shade = 1;
+    c = c.map(v => v * shade);
+    if (opt.walk && !walk[i] && kind[i] !== K.WATER && kind[i] !== K.STREAM && kind[i] !== K.FALLS) c = c.map(v => v * 0.55);
+    if (opt.flow && valley.flow && valley.flow.depth[i] >= valley.flow.params.wetDepth) {
+      // 速さで色を明るくし（淵は暗い青、瀬は明るい青緑）、泡を白で重ねる
+      const sp = Math.min(valley.flow.speed[i] / 2.5, 1), fo = valley.flow.foam[i];
+      const base = [40 + 60 * sp, 90 + 90 * sp, 150 + 50 * sp];
+      c = base.map(v => v + (245 - v) * fo);
+    }
+    if (opt.contour) {
+      const h0 = Math.floor(height[i] / 2), hr = Math.floor(height[z * W + Math.min(x + 1, W - 1)] / 2), hd = Math.floor(height[Math.min(z + 1, H - 1) * W + x] / 2);
+      if (h0 !== hr || h0 !== hd) c = c.map(v => v * 0.72);
+    }
+    const o = i * 4;
+    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+  }
+  const tmp = document.createElement("canvas"); tmp.width = W; tmp.height = H;
+  tmp.getContext("2d").putImageData(img, 0, 0);
+  mctx.imageSmoothingEnabled = false;
+  mctx.drawImage(tmp, 0, 0, W * SCALE, H * SCALE);
+  if (opt.flow && valley.flow) {
+    // 6 m ごとに流れの矢印
+    mctx.strokeStyle = "rgba(255,255,255,0.85)"; mctx.lineWidth = 1;
+    const f = valley.flow;
+    for (let z = 3; z < H; z += 6) for (let x = 3; x < W; x += 6) {
+      const i = z * W + x;
+      if (f.depth[i] < 0.05 || f.speed[i] < 0.05) continue;
+      const len = Math.min(5, 1.5 + f.speed[i] * 1.6) * SCALE;
+      const ux = f.vx[i] / f.speed[i], uz = f.vz[i] / f.speed[i];
+      const x0 = x * SCALE, z0 = z * SCALE, x1 = x0 + ux * len, z1 = z0 + uz * len;
+      mctx.beginPath(); mctx.moveTo(x0, z0); mctx.lineTo(x1, z1);
+      mctx.lineTo(x1 - (ux * 3 - uz * 2), z1 - (uz * 3 + ux * 2)); mctx.moveTo(x1, z1); mctx.lineTo(x1 - (ux * 3 + uz * 2), z1 - (uz * 3 - ux * 2));
+      mctx.stroke();
+    }
+  }
+  // 境目の物（巨木は濃い緑の丸、倒木は茶の線と根の板、藪は薄い緑）
+  for (const pr of valley.props) {
+    if (pr.type === "sasa" || pr.type === "fern") {
+      mctx.fillStyle = pr.type === "sasa" ? "rgba(150,190,100,0.75)" : "rgba(110,160,80,0.75)";
+      mctx.save(); mctx.translate(pr.x * SCALE, pr.z * SCALE); mctx.rotate(Math.atan2(pr.sa, pr.ca));
+      mctx.beginPath(); mctx.ellipse(0, 0, pr.rx * SCALE, pr.rz * SCALE, 0, 0, Math.PI * 2); mctx.fill(); mctx.restore();
+    } else if (pr.type === "tree") {
+      mctx.fillStyle = "rgba(30,60,28,0.85)"; mctx.beginPath(); mctx.arc(pr.x * SCALE, pr.z * SCALE, pr.canopyR * 0.6 * SCALE, 0, Math.PI * 2); mctx.fill();
+      mctx.fillStyle = "#6b4f36"; mctx.beginPath(); mctx.arc(pr.x * SCALE, pr.z * SCALE, pr.trunkR * SCALE, 0, Math.PI * 2); mctx.fill();
+    } else if (pr.type === "log") {
+      mctx.strokeStyle = "#7a6248"; mctx.lineWidth = pr.r * 2 * SCALE; mctx.beginPath();
+      mctx.moveTo((pr.x - pr.dx * pr.len * 0.5) * SCALE, (pr.z - pr.dz * pr.len * 0.5) * SCALE); mctx.lineTo((pr.x + pr.dx * pr.len * 0.5) * SCALE, (pr.z + pr.dz * pr.len * 0.5) * SCALE); mctx.stroke();
+      const bx = pr.x - pr.dx * pr.len * 0.5, bz = pr.z - pr.dz * pr.len * 0.5;
+      mctx.strokeStyle = "#4e3d2c"; mctx.lineWidth = 2; mctx.beginPath();
+      mctx.moveTo((bx - pr.dz * pr.rp) * SCALE, (bz + pr.dx * pr.rp) * SCALE); mctx.lineTo((bx + pr.dz * pr.rp) * SCALE, (bz - pr.dx * pr.rp) * SCALE); mctx.stroke();
+    }
+  }
+  if (opt.markers) {
+    mctx.font = "bold 13px sans-serif"; mctx.textAlign = "center"; mctx.textBaseline = "middle";
+    for (const m of valley.layout.markers) {
+      mctx.fillStyle = "rgba(255,255,255,0.92)"; mctx.beginPath(); mctx.arc(m.x * SCALE, m.z * SCALE, 9, 0, Math.PI * 2); mctx.fill();
+      mctx.fillStyle = "#2c2c2a"; mctx.fillText(String(m.id), m.x * SCALE, m.z * SCALE + 1);
+    }
+  }
+  if (cam.mode === "fps") {
+    mctx.fillStyle = "#ff3b30"; mctx.beginPath(); mctx.arc(cam.pos[0] * SCALE, cam.pos[2] * SCALE, 4, 0, Math.PI * 2); mctx.fill();
+    mctx.strokeStyle = "#ff3b30"; mctx.lineWidth = 2; mctx.beginPath();
+    mctx.moveTo(cam.pos[0] * SCALE, cam.pos[2] * SCALE);
+    mctx.lineTo((cam.pos[0] + Math.sin(cam.yaw) * 10) * SCALE, (cam.pos[2] - Math.cos(cam.yaw) * 10) * SCALE); mctx.stroke();
+  }
+}
+
+// ---- 数の表 ----
+function fmt(v, d) { return Number.isFinite(v) ? v.toFixed(d) : "—"; }
+const rows = [
+  ["歩ける面積", fmt(M.walkArea / 10000, 2) + " ha", ""],
+  ["歩ける範囲（東西 × 南北）", `${M.spanX} × ${M.spanZ} m`, ""],
+  ["地図の端に届く所（0 が正しい）", String(M.leakCells), M.leakCells ? "bad" : ""],
+  ["拠点から北の端（滝つぼの岸）", fmt(M.toNorthMin, 1) + " 分", ""],
+  ["拠点から南の端（峡谷の手前）", fmt(M.toSouthMin, 1) + " 分", ""],
+  ["北の端から南の端まで", fmt(M.endToEndMin, 1) + " 分", (M.endToEndMin < 4 || M.endToEndMin > 6) ? "bad" : ""],
+  ["拠点からいちばん遠い所", fmt(M.farthestMin, 1) + " 分", ""],
+  ["西岸の歩ける枡（浅瀬で渡れる）", String(M.westReachCells), M.westReachCells ? "" : "bad"],
+  ["拠点の傾きの最大", fmt(M.campMaxSlopeDeg, 1) + "°", M.campMaxSlopeDeg > 3 ? "bad" : ""],
+  ["滝つぼの深さ", fmt(M.plungeDepth, 1) + " m", ""],
+  ["峡谷の淵の深さ", fmt(M.canyonDepth, 1) + " m", ""],
+  ["歩く速さ", valley.layout.walk.speed + " m/s", ""],
+  ["登れない傾き", valley.layout.walk.maxSlopeDeg + "° より上", ""],
+  ["入れない水深", valley.layout.walk.maxWaterDepth + " m より上", ""],
+];
+document.getElementById("stats").innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td class="v ${r[2]}">${r[1]}</td></tr>`).join("");
+
+function sstep(a, b, v) { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); }
+// ---- 3D ----
+const gl = document.getElementById("view").getContext("webgl", { antialias: true });
+const canvas = gl.canvas;
+function compile(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+function program(vs, fs) { const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
+
+const VS = `
+attribute vec3 aPos; attribute vec3 aNrm; attribute vec4 aCol;
+uniform mat4 uVP; varying vec3 vNrm; varying vec4 vCol; varying vec3 vWorld;
+void main(){ vNrm=aNrm; vCol=aCol; vWorld=aPos; gl_Position=uVP*vec4(aPos,1.0); }`;
+const FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec3 vNrm; varying vec4 vCol; varying vec3 vWorld;
+uniform vec3 uSun; uniform vec3 uEye; uniform vec3 uFog; uniform float uWater; uniform float uFogDensity;
+uniform vec3 uSunColor; uniform vec3 uAmbient; uniform vec3 uLanternPos; uniform vec3 uLanternColor;
+void main(){
+  if (vCol.a < 0.5) discard;
+  vec3 n = normalize(vNrm);
+  float diff = max(dot(n, uSun), 0.0);
+  vec3 c = vCol.rgb * (uAmbient + uSunColor * diff * 0.8);
+  // 拠点のランタン（暖かい点の光。昼は 0）
+  vec3 Lv = uLanternPos - vWorld; float Ld2 = dot(Lv, Lv);
+  c += vCol.rgb * uLanternColor * max(dot(n, Lv * inversesqrt(Ld2 + 0.0001)), 0.0) / (1.0 + Ld2 / 12.0);
+  float d = length(uEye - vWorld);
+  float fog = 1.0 - exp(-d * uFogDensity);
+  gl_FragColor = vec4(mix(c, uFog, fog), 1.0);
+}`;
+const prog = program(VS, FS);
+const loc = { aPos: gl.getAttribLocation(prog, "aPos"), aNrm: gl.getAttribLocation(prog, "aNrm"), aCol: gl.getAttribLocation(prog, "aCol"),
+  uVP: gl.getUniformLocation(prog, "uVP"), uSun: gl.getUniformLocation(prog, "uSun"), uEye: gl.getUniformLocation(prog, "uEye"), uFog: gl.getUniformLocation(prog, "uFog"), uWater: gl.getUniformLocation(prog, "uWater"), uFogDensity: gl.getUniformLocation(prog, "uFogDensity"),
+  uSunColor: gl.getUniformLocation(prog, "uSunColor"), uAmbient: gl.getUniformLocation(prog, "uAmbient"), uLanternPos: gl.getUniformLocation(prog, "uLanternPos"), uLanternColor: gl.getUniformLocation(prog, "uLanternColor") };
+
+function buildMesh(heightOf, colorOf) {
+  const pos = new Float32Array(W * H * 3), nrm = new Float32Array(W * H * 3), col = new Float32Array(W * H * 4);
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+    const i = z * W + x;
+    pos[i * 3] = x; pos[i * 3 + 1] = heightOf(i); pos[i * 3 + 2] = z;
+    const c = colorOf(i);
+    col[i * 4] = c[0] / 255; col[i * 4 + 1] = c[1] / 255; col[i * 4 + 2] = c[2] / 255; col[i * 4 + 3] = c[3] === undefined ? 1 : c[3];
+  }
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+    const i = z * W + x;
+    const hl = pos[(z * W + Math.max(x - 1, 0)) * 3 + 1], hr = pos[(z * W + Math.min(x + 1, W - 1)) * 3 + 1];
+    const hu = pos[(Math.max(z - 1, 0) * W + x) * 3 + 1], hd = pos[(Math.min(z + 1, H - 1) * W + x) * 3 + 1];
+    let nx = hl - hr, ny = 2, nz = hu - hd; const l = Math.hypot(nx, ny, nz);
+    nrm[i * 3] = nx / l; nrm[i * 3 + 1] = ny / l; nrm[i * 3 + 2] = nz / l;
+  }
+  const idx = new Uint16Array((W - 1) * (H - 1) * 6);
+  let k = 0;
+  for (let z = 0; z < H - 1; z++) for (let x = 0; x < W - 1; x++) {
+    const a = z * W + x, b = a + 1, c = a + W, d = c + 1;
+    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
+  }
+  const mk = (data, target) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
+  return { pos: mk(pos, gl.ARRAY_BUFFER), nrm: mk(nrm, gl.ARRAY_BUFFER), col: mk(col, gl.ARRAY_BUFFER), idx: mk(idx, gl.ELEMENT_ARRAY_BUFFER), count: idx.length };
+}
+const terrainMesh = buildMesh(i => height[i], i => {
+  const c = KIND_COLOR[kind[i]];
+  if (kind[i] === K.WATER || kind[i] === K.STREAM) {
+    // 川床: 浅い所は明るい石、深い所は苔の付いた暗い石（水面の色と合わせる）
+    const t = Math.min(waterDepth(i) / 2.5, 1);
+    return [120 - 60 * t, 112 - 40 * t, 92 - 42 * t];
+  }
+  if (kind[i] === K.FOREST || kind[i] === K.CEDAR || kind[i] === K.STEEP) {
+    // 境目の奥ほど森を少し暗く（行けない所へ行きたくならない見せ方）
+    const x = i % W, z = (i / W) | 0;
+    const d = Math.min(valley.eastLineX[z] - x, x - valley.westLineX[z]);
+    const f = 1 - 0.28 * sstep(14, 0, d);
+    return c.map(v => v * f);
+  }
+  return c;
+});
+// 水の面: 水のある枡は水面、無い枡は地面の下に沈めて捨てる
+const wetNear = new Uint8Array(W * H);
+for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+  let wet = false;
+  for (let dz = -1; dz <= 1 && !wet; dz++) for (let dx = -1; dx <= 1 && !wet; dx++) {
+    const nx = x + dx, nz = z + dz; if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
+    if (water[nz * W + nx] !== V.NO_WATER) wet = true;
+  }
+  wetNear[z * W + x] = wet ? 1 : 0;
+}
+function nearestSurface(x, z) {
+  let best = V.NO_WATER, bd = 9;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const nx = x + dx, nz = z + dz; if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
+    const w = water[nz * W + nx]; const d = dx * dx + dz * dz;
+    if (w !== V.NO_WATER && d < bd) { bd = d; best = w; }
+  }
+  return best;
+}
+// ---- V3: 水面・空・しぶきの霧 ----
+// 描くための誤り（シェーダーが作れない等）は画面に出し、ほかの所は止めない
+function reportGlError(msg) {
+  console.error(msg);
+  const el = document.getElementById("glError");
+  if (el) el.textContent = "描画の誤り: " + msg;
+  document.body.dataset.glError = "1";
+}
+function tryProgram(vs, fs, name) { try { return program(vs, fs); } catch (e) { reportGlError(name + ": " + e.message); return null; } }
+let enabledAttribs = [];
+function resetAttribs() { for (const a of enabledAttribs) gl.disableVertexAttribArray(a); enabledAttribs = []; }
+function bindAttrib(location, buffer, size) {
+  if (location < 0) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.enableVertexAttribArray(location); gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+  enabledAttribs.push(location);
+}
+
+// 波と泡の模様（外部の画像を使わず、ここで作る。256 × 256 で端がつながる。RG = 波の傾き、A = 泡と滝の筋の模様）
+function makeNoiseTexture() {
+  const N = 256, data = new Uint8Array(N * N * 4);
+  let seed = 20261117;
+  const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const waves = [], foamW = [];
+  for (let k = 0; k < 28; k++) {
+    let fx = 0, fy = 0;
+    while (fx === 0 && fy === 0) { fx = Math.round((rnd() * 2 - 1) * 9); fy = Math.round((rnd() * 2 - 1) * 9); }
+    waves.push({ fx, fy, a: 1 / Math.pow(Math.hypot(fx, fy), 1.3), ph: rnd() * Math.PI * 2 });
+  }
+  for (let k = 0; k < 22; k++) {
+    let fx = 0, fy = 0;
+    while (Math.hypot(fx, fy) < 5) { fx = Math.round((rnd() * 2 - 1) * 22); fy = Math.round((rnd() * 2 - 1) * 22); }
+    foamW.push({ fx, fy, ph: rnd() * Math.PI * 2 });
+  }
+  const gx = new Float32Array(N * N), gy = new Float32Array(N * N), fo = new Float32Array(N * N);
+  let sum2 = 0, fmin = 1e9, fmax = -1e9;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = x / N, v = y / N;
+    let dx = 0, dy = 0, f = 0;
+    for (const w of waves) { const c = Math.cos(2 * Math.PI * (w.fx * u + w.fy * v) + w.ph) * w.a; dx += c * w.fx; dy += c * w.fy; }
+    for (const w of foamW) f += Math.sin(2 * Math.PI * (w.fx * u + w.fy * v) + w.ph);
+    const i = y * N + x;
+    gx[i] = dx; gy[i] = dy; fo[i] = f;
+    sum2 += dx * dx + dy * dy; fmin = Math.min(fmin, f); fmax = Math.max(fmax, f);
+  }
+  const rms = Math.sqrt(sum2 / (N * N * 2));
+  for (let i = 0; i < N * N; i++) {
+    data[i * 4] = Math.max(0, Math.min(255, Math.round(127.5 + 127.5 * gx[i] / (2.5 * rms))));
+    data[i * 4 + 1] = Math.max(0, Math.min(255, Math.round(127.5 + 127.5 * gy[i] / (2.5 * rms))));
+    data[i * 4 + 2] = 0;
+    const t = (fo[i] - fmin) / (fmax - fmin);
+    data[i * 4 + 3] = Math.round(255 * Math.pow(t, 1.6)); // 明るい所が少ない模様
+  }
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  return tex;
+}
+const noiseTex = makeNoiseTexture();
+
+const SKY_ZENITH = [0.36, 0.55, 0.78], SKY_HORIZON = [0.74, 0.81, 0.86];
+const PREC = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+`;
+
+// 水面: 焼いた流れで波の模様を流し（2 つの位相を混ぜる）、深さで色と透け、空と谷の壁の映り込み、太陽のきらめき、泡、滝の白い筋
+const WATER_VS = `
+attribute vec3 aPos; attribute vec2 aFlow; attribute vec4 aInfo;
+uniform mat4 uVP;
+varying vec3 vWorld; varying vec2 vFlow; varying vec4 vInfo;
+void main(){ vWorld = aPos; vFlow = aFlow; vInfo = aInfo; gl_Position = uVP * vec4(aPos, 1.0); }`;
+const WATER_FS = PREC + `
+varying vec3 vWorld; varying vec2 vFlow; varying vec4 vInfo;
+uniform sampler2D uNoise; uniform float uTime; uniform vec3 uEye; uniform vec3 uSun;
+uniform vec3 uFog; uniform float uFogDensity; uniform vec3 uZenith; uniform vec3 uHorizon;
+uniform vec3 uSunColor; uniform vec3 uAmbient; uniform vec3 uLanternPos; uniform vec3 uLanternColor;
+vec3 env(vec3 R){
+  float h = R.y;
+  vec3 sky = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.5));
+  vec3 walls = vec3(0.09, 0.15, 0.10) * (uAmbient.g / 0.39);   // 谷の岩と森（低い角度に映る暗い緑。暗い時刻は暗く）
+  return mix(walls, sky, smoothstep(0.10, 0.42, h));
+}
+void main(){
+  if (vInfo.w < 0.5) discard;
+  float depth = vInfo.x, foam = vInfo.y, falls = vInfo.z;
+  vec3 V = normalize(uEye - vWorld);
+  vec2 flow = vFlow;
+  float speed = length(flow);
+  // 流れのマップ: 2 つの位相で模様を流れの向きにずらし、継ぎ目が見えないように混ぜる
+  const float T = 2.0;
+  float p0 = fract(uTime / T), p1 = fract(uTime / T + 0.5);
+  float w0 = 1.0 - abs(p0 * 2.0 - 1.0);
+  vec2 drift = vec2(0.6, 0.4) * uTime * 0.004;      // 静かな水面にも、風のさざ波
+  vec2 b1 = vWorld.xz * 0.12 + drift, b2 = vWorld.xz * 0.43 - drift * 1.7;
+  vec4 n0 = texture2D(uNoise, b1 - flow * p0 * T * 0.12);
+  vec4 n1 = texture2D(uNoise, b1 - flow * p1 * T * 0.12 + vec2(0.37, 0.71));
+  vec4 m0 = texture2D(uNoise, b2 - flow * p0 * T * 0.43);
+  vec4 m1 = texture2D(uNoise, b2 - flow * p1 * T * 0.43 + vec2(0.5, 0.25));
+  vec4 nb = n0 * w0 + n1 * (1.0 - w0), mb = m0 * w0 + m1 * (1.0 - w0);
+  vec2 g = (nb.rg - 0.5) * 2.0 + (mb.rg - 0.5) * 1.2;
+  float strength = mix(0.10, 0.55, clamp(speed / 1.8, 0.0, 1.0)) + foam * 0.3;
+  vec3 N = normalize(vec3(-g.x * strength, 1.0, -g.y * strength));
+  // 深さで色と透け（浅い所は底の石が透け、深い所はエメラルドの深い緑）
+  float absorb = 1.0 - exp(-depth * 0.9);
+  vec3 body = mix(vec3(0.28, 0.42, 0.30), vec3(0.02, 0.15, 0.09), absorb);   // 浅い所 → 深い所（エメラルドの深い緑。手本の写真に寄せた）
+  body *= uAmbient * 1.9 + uSunColor * 0.32 * max(dot(N, uSun), 0.0);
+  vec3 R = reflect(-V, N);
+  float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+  vec3 col = mix(body, env(R), fres);
+  col += uSunColor * pow(max(dot(R, uSun), 0.0), 180.0) * 1.3;   // 太陽（夜は月）のきらめき
+  vec3 Lv = uLanternPos - vWorld; float Ld = length(Lv);
+  col += uLanternColor * (pow(max(dot(R, Lv / Ld), 0.0), 120.0) * 1.5 / (1.0 + Ld * Ld / 400.0) + 0.25 / (1.0 + Ld * Ld / 25.0));   // ランタンの映り込み（小さな光なので、遠いほど細く弱い）
+  // 泡（流れに乗って動く模様。浅い岸にも少し）
+  float fpat = mb.a;
+  float foamAmt = smoothstep(0.28, 0.95, foam * (0.3 + 1.2 * fpat));   // 模様で途切れる泡（全面が白くならないように）
+  foamAmt = max(foamAmt, smoothstep(0.10, 0.0, depth) * 0.35 * fpat * step(0.001, depth));
+  col = mix(col, vec3(0.93, 0.96, 0.97) * (uAmbient * 1.7 + uSunColor * 0.45), foamAmt);
+  float alpha = mix(0.35, 0.94, absorb);
+  alpha = max(alpha, fres * 0.95);
+  alpha = max(alpha, foamAmt);
+  // 滝: 上から下へ流れる白い筋
+  if (falls > 0.5) {
+    float s1 = texture2D(uNoise, vec2(vWorld.x * 0.35, vWorld.y * 0.08 + uTime * 0.9)).a;
+    float s2 = texture2D(uNoise, vec2(vWorld.x * 0.9 + 0.3, vWorld.y * 0.15 + uTime * 1.6)).a;
+    float s = smoothstep(0.25, 0.75, s1 * 0.6 + s2 * 0.5);
+    col = mix(vec3(0.78, 0.85, 0.87), vec3(0.98, 0.99, 1.0), s) * (uAmbient * 1.7 + uSunColor * 0.45);
+    alpha = 0.85 + 0.15 * s;
+  }
+  float d = length(uEye - vWorld);
+  float fog = 1.0 - exp(-d * uFogDensity);
+  gl_FragColor = vec4(mix(col, uFog, fog), clamp(alpha, 0.0, 1.0));
+}`;
+const waterProg = tryProgram(WATER_VS, WATER_FS, "水面のシェーダー");
+const wloc = waterProg ? {
+  aPos: gl.getAttribLocation(waterProg, "aPos"), aFlow: gl.getAttribLocation(waterProg, "aFlow"), aInfo: gl.getAttribLocation(waterProg, "aInfo"),
+  uVP: gl.getUniformLocation(waterProg, "uVP"), uNoise: gl.getUniformLocation(waterProg, "uNoise"), uTime: gl.getUniformLocation(waterProg, "uTime"),
+  uEye: gl.getUniformLocation(waterProg, "uEye"), uSun: gl.getUniformLocation(waterProg, "uSun"), uFog: gl.getUniformLocation(waterProg, "uFog"),
+  uFogDensity: gl.getUniformLocation(waterProg, "uFogDensity"), uZenith: gl.getUniformLocation(waterProg, "uZenith"), uHorizon: gl.getUniformLocation(waterProg, "uHorizon"),
+  uSunColor: gl.getUniformLocation(waterProg, "uSunColor"), uAmbient: gl.getUniformLocation(waterProg, "uAmbient"),
+  uLanternPos: gl.getUniformLocation(waterProg, "uLanternPos"), uLanternColor: gl.getUniformLocation(waterProg, "uLanternColor"),
+} : null;
+
+// 水面の格子（地形と同じ 1 m の枡。水のある枡と、その隣だけ描く）
+const gridIndex = (() => {
+  const idx = new Uint16Array((W - 1) * (H - 1) * 6);
+  let k = 0;
+  for (let z = 0; z < H - 1; z++) for (let x = 0; x < W - 1; x++) {
+    const a = z * W + x, b = a + 1, c = a + W, d = c + 1;
+    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
+  }
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  return { buf, count: idx.length };
+})();
+function makeWaterV3() {
+  const n = W * H, pos = new Float32Array(n * 3), flw = new Float32Array(n * 2), info = new Float32Array(n * 4);
+  const F = valley.flow;
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+    const i = z * W + x, wet = wetNear[i];
+    let y;
+    if (water[i] !== V.NO_WATER) y = water[i]; else if (wet) y = nearestSurface(x, z); else y = height[i] - 2;
+    const falls = kind[i] === K.FALLS ? 1 : 0;
+    let d = water[i] !== V.NO_WATER ? (F ? Math.max(F.depth[i], 0) : water[i] - height[i]) : 0;
+    if (falls) d = 0.3;
+    pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+    flw[i * 2] = F && !falls ? F.vx[i] : 0; flw[i * 2 + 1] = F && !falls ? F.vz[i] : 0;
+    info[i * 4] = d; info[i * 4 + 1] = F ? F.foam[i] : falls; info[i * 4 + 2] = falls; info[i * 4 + 3] = wet;
+  }
+  const mk = (data) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
+  return { pos: mk(pos), flw: mk(flw), info: mk(info), count: gridIndex.count };
+}
+let waterMesh = makeWaterV3();
+
+// 空（上は青く、地平は白っぽい。太陽のまわりは明るい）
+const SKY_VS = `attribute vec2 aPos; varying vec2 vNdc; void main(){ vNdc = aPos; gl_Position = vec4(aPos, 0.999, 1.0); }`;
+const SKY_FS = PREC + `
+varying vec2 vNdc; uniform mat4 uInvVP; uniform vec3 uEye; uniform vec3 uSun; uniform vec3 uZenith; uniform vec3 uHorizon;
+uniform vec3 uSunColor; uniform float uNight;
+void main(){
+  vec4 p = uInvVP * vec4(vNdc, 1.0, 1.0);
+  vec3 dir = normalize(p.xyz / p.w - uEye);
+  float h = dir.y;
+  vec3 col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.55));
+  if (h < 0.0) col = uHorizon * (1.0 + h * 0.3);
+  float sd = max(dot(dir, uSun), 0.0);
+  col += uSunColor * (pow(sd, 600.0) * 2.0 + pow(sd, 12.0) * 0.12) * (1.0 - uNight);
+  if (uNight > 0.5) {
+    vec3 q = floor(dir * 380.0);
+    float hs = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    col += vec3(0.85, 0.88, 1.0) * step(0.9972, hs) * smoothstep(0.02, 0.25, h) * 0.9;              // 星
+    col += vec3(0.80, 0.84, 0.92) * (smoothstep(0.99975, 0.9999, sd) * 1.6 + pow(sd, 60.0) * 0.08);  // 月
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`;
+const skyProg = tryProgram(SKY_VS, SKY_FS, "空のシェーダー");
+const sloc = skyProg ? { aPos: gl.getAttribLocation(skyProg, "aPos"), uInvVP: gl.getUniformLocation(skyProg, "uInvVP"), uEye: gl.getUniformLocation(skyProg, "uEye"),
+  uSun: gl.getUniformLocation(skyProg, "uSun"), uZenith: gl.getUniformLocation(skyProg, "uZenith"), uHorizon: gl.getUniformLocation(skyProg, "uHorizon"),
+  uSunColor: gl.getUniformLocation(skyProg, "uSunColor"), uNight: gl.getUniformLocation(skyProg, "uNight") } : null;
+const skyTri = (() => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); return b; })();
+function invert4(m) {
+  const a = m, inv = new Array(16);
+  inv[0] = a[5]*a[10]*a[15] - a[5]*a[11]*a[14] - a[9]*a[6]*a[15] + a[9]*a[7]*a[14] + a[13]*a[6]*a[11] - a[13]*a[7]*a[10];
+  inv[4] = -a[4]*a[10]*a[15] + a[4]*a[11]*a[14] + a[8]*a[6]*a[15] - a[8]*a[7]*a[14] - a[12]*a[6]*a[11] + a[12]*a[7]*a[10];
+  inv[8] = a[4]*a[9]*a[15] - a[4]*a[11]*a[13] - a[8]*a[5]*a[15] + a[8]*a[7]*a[13] + a[12]*a[5]*a[11] - a[12]*a[7]*a[9];
+  inv[12] = -a[4]*a[9]*a[14] + a[4]*a[10]*a[13] + a[8]*a[5]*a[14] - a[8]*a[6]*a[13] - a[12]*a[5]*a[10] + a[12]*a[6]*a[9];
+  inv[1] = -a[1]*a[10]*a[15] + a[1]*a[11]*a[14] + a[9]*a[2]*a[15] - a[9]*a[3]*a[14] - a[13]*a[2]*a[11] + a[13]*a[3]*a[10];
+  inv[5] = a[0]*a[10]*a[15] - a[0]*a[11]*a[14] - a[8]*a[2]*a[15] + a[8]*a[3]*a[14] + a[12]*a[2]*a[11] - a[12]*a[3]*a[10];
+  inv[9] = -a[0]*a[9]*a[15] + a[0]*a[11]*a[13] + a[8]*a[1]*a[15] - a[8]*a[3]*a[13] - a[12]*a[1]*a[11] + a[12]*a[3]*a[9];
+  inv[13] = a[0]*a[9]*a[14] - a[0]*a[10]*a[13] - a[8]*a[1]*a[14] + a[8]*a[2]*a[13] + a[12]*a[1]*a[10] - a[12]*a[2]*a[9];
+  inv[2] = a[1]*a[6]*a[15] - a[1]*a[7]*a[14] - a[5]*a[2]*a[15] + a[5]*a[3]*a[14] + a[13]*a[2]*a[7] - a[13]*a[3]*a[6];
+  inv[6] = -a[0]*a[6]*a[15] + a[0]*a[7]*a[14] + a[4]*a[2]*a[15] - a[4]*a[3]*a[14] - a[12]*a[2]*a[7] + a[12]*a[3]*a[6];
+  inv[10] = a[0]*a[5]*a[15] - a[0]*a[7]*a[13] - a[4]*a[1]*a[15] + a[4]*a[3]*a[13] + a[12]*a[1]*a[7] - a[12]*a[3]*a[5];
+  inv[14] = -a[0]*a[5]*a[14] + a[0]*a[6]*a[13] + a[4]*a[1]*a[14] - a[4]*a[2]*a[13] - a[12]*a[1]*a[6] + a[12]*a[2]*a[5];
+  inv[3] = -a[1]*a[6]*a[11] + a[1]*a[7]*a[10] + a[5]*a[2]*a[11] - a[5]*a[3]*a[10] - a[9]*a[2]*a[7] + a[9]*a[3]*a[6];
+  inv[7] = a[0]*a[6]*a[11] - a[0]*a[7]*a[10] - a[4]*a[2]*a[11] + a[4]*a[3]*a[10] + a[8]*a[2]*a[7] - a[8]*a[3]*a[6];
+  inv[11] = -a[0]*a[5]*a[11] + a[0]*a[7]*a[9] + a[4]*a[1]*a[11] - a[4]*a[3]*a[9] - a[8]*a[1]*a[7] + a[8]*a[3]*a[5];
+  inv[15] = a[0]*a[5]*a[10] - a[0]*a[6]*a[9] - a[4]*a[1]*a[10] + a[4]*a[2]*a[9] + a[8]*a[1]*a[6] - a[8]*a[2]*a[5];
+  let det = a[0] * inv[0] + a[1] * inv[4] + a[2] * inv[8] + a[3] * inv[12];
+  det = det !== 0 ? 1 / det : 0;
+  return inv.map(v => v * det);
+}
+
+// 滝のしぶきの霧（滝の落ちる所から、白い霧の粒が立ちのぼって流れる。段々の落ち込みには小さく）
+const MIST_VS = `
+attribute vec3 aPos; attribute vec2 aInfo;
+uniform mat4 uVP; uniform float uScale;
+varying float vA; varying float vDist;
+void main(){
+  vec4 p = uVP * vec4(aPos, 1.0);
+  gl_Position = p;
+  gl_PointSize = clamp(aInfo.x * uScale / max(p.w, 0.5), 1.0, 256.0);
+  vA = aInfo.y; vDist = p.w;
+}`;
+const MIST_FS = `precision mediump float;
+varying float vA; varying float vDist; uniform vec3 uFog; uniform float uFogDensity; uniform vec3 uTint;
+void main(){
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float r = dot(c, c);
+  if (r > 1.0) discard;
+  float a = vA * (1.0 - r) * (1.0 - r);
+  float fog = 1.0 - exp(-vDist * uFogDensity);
+  gl_FragColor = vec4(mix(vec3(0.88, 0.92, 0.94) * uTint, uFog, fog), a);
+}`;
+const mistProg = tryProgram(MIST_VS, MIST_FS, "霧のシェーダー");
+const mloc = mistProg ? { aPos: gl.getAttribLocation(mistProg, "aPos"), aInfo: gl.getAttribLocation(mistProg, "aInfo"), uVP: gl.getUniformLocation(mistProg, "uVP"),
+  uScale: gl.getUniformLocation(mistProg, "uScale"), uFog: gl.getUniformLocation(mistProg, "uFog"), uFogDensity: gl.getUniformLocation(mistProg, "uFogDensity"),
+  uTint: gl.getUniformLocation(mistProg, "uTint") } : null;
+const mist = (() => {
+  const parts = [];
+  for (const p of V.fallsImpacts(valley.layout)) { const n = p.big ? 320 : 40; for (let k = 0; k < n; k++) parts.push({ src: p }); }
+  const N = parts.length;
+  const st = { parts, N, pos: new Float32Array(N * 3), info: new Float32Array(N * 2), pb: gl.createBuffer(), ib: gl.createBuffer() };
+  for (const m of parts) { respawnMist(m); m.age = Math.random() * m.life; }
+  return st;
+})();
+function respawnMist(m) {
+  const p = m.src, P = valley.layout.plunge;
+  let half = 2.5;
+  if (p.big) { const c = P.chutes.find(ch => Math.abs(ch.x - p.x) < 0.01); half = c ? c.half : 3; }
+  m.x = p.x + (Math.random() * 2 - 1) * half * 1.1;
+  m.y = (p.big ? P.surf : p.y - 0.8) + Math.random() * 0.8;
+  m.z = p.z - 1.5 + Math.random() * 3;
+  m.vx = (Math.random() * 2 - 1) * 0.4;
+  m.vy = p.big ? 0.5 + Math.random() * 1.3 : 0.2 + Math.random() * 0.5;
+  m.vz = p.big ? 0.3 + Math.random() * 1.1 : 0.2 + Math.random() * 0.4;
+  m.life = p.big ? 4 + Math.random() * 4 : 2 + Math.random() * 2;
+  m.age = 0;
+  m.s0 = p.big ? 1.0 + Math.random() : 0.4 + Math.random() * 0.4;
+  m.s1 = p.big ? 2.5 + Math.random() * 3 : 1.0 + Math.random();
+  m.a = p.big ? 0.035 + Math.random() * 0.03 : 0.06;   // 薄い霧（重なって見える）
+}
+function updateMist(dt) {
+  const { parts, pos, info } = mist;
+  for (let k = 0; k < parts.length; k++) {
+    const m = parts[k];
+    m.age += dt;
+    if (m.age >= m.life) respawnMist(m);
+    m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
+    m.vy *= 1 - 0.25 * dt;
+    const t = m.age / m.life;
+    pos[k * 3] = m.x; pos[k * 3 + 1] = m.y; pos[k * 3 + 2] = m.z;
+    info[k * 2] = m.s0 + (m.s1 - m.s0) * t; info[k * 2 + 1] = m.a * Math.sin(Math.PI * t);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, mist.pb); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, mist.ib); gl.bufferData(gl.ARRAY_BUFFER, info, gl.DYNAMIC_DRAW);
+}
+
+// ---- 頂点の配列から描く物を作る（遠くの山並みと岩屋の屋根に使う） ----
+function uploadMesh(pos, nrm, col, idx) {
+  const mk = (data, target) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
+  return { pos: mk(pos, gl.ARRAY_BUFFER), nrm: mk(nrm, gl.ARRAY_BUFFER), col: mk(col, gl.ARRAY_BUFFER), idx: mk(idx, gl.ELEMENT_ARRAY_BUFFER), count: idx.length };
+}
+// 歩ける範囲の外の、大きな自然（遠くの山並みと、上流と下流へ続く谷）。箱庭に見えないように、谷の外へ山と森が続く
+// 高さは見た目のためだけの決まり（数は推測）。歩ける谷の中では、細かい地形の 1.5 m 下に隠れる
+function outerHeight(x, z) {
+  const cx = Math.max(0, Math.min(W - 1, x)), cz = Math.max(0, Math.min(H - 1, z));
+  const edgeH = groundAt(cx, cz);
+  if (x >= 0 && x <= W - 1 && z >= 0 && z <= H - 1) return edgeH - 1.5;
+  const d = Math.hypot(x - cx, z - cz);
+  // 谷の軸: 上流（北）は北北東へ上り、下流（南）は南西へゆるく下る
+  let ax, floor;
+  if (z < 0) { ax = valley.riverX[0] + (-z) * 0.25; floor = valley.riverSurf[0] + (-z) * 0.10; }
+  else if (z > H - 1) { ax = valley.riverX[H - 1] - (z - (H - 1)) * 0.45; floor = valley.riverSurf[H - 1] - (z - (H - 1)) * 0.015; }
+  else { ax = valley.riverX[Math.round(cz)]; floor = valley.riverSurf[Math.round(cz)]; }
+  const da = Math.abs(x - ax);
+  const ridge = 150 * Math.max(0, V.fbm(x * 0.0022 + 5, z * 0.0022, 501, 4) + 0.35) + 55 * Math.max(0, V.fbm(x * 0.008, z * 0.008, 503, 3) + 0.2);
+  const mount = floor + Math.max(0, da - 22) * 0.55 + ridge * sstep(20, 240, da);
+  const rise = edgeH + d * 0.45 * sstep(10, 60, da); // 谷の軸から離れた所は、谷の縁から上り続ける
+  return edgeH + (Math.max(rise, mount) - edgeH) * sstep(0, 140, d);
+}
+function buildOuterMesh() {
+  const X0 = -900, Z0 = -900, C = 12, NX = 166, NZ = 180;
+  const n = NX * NZ, pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), col = new Float32Array(n * 4);
+  const hs = new Float32Array(n);
+  for (let k = 0; k < NZ; k++) for (let j = 0; j < NX; j++) hs[k * NX + j] = outerHeight(X0 + j * C, Z0 + k * C);
+  for (let k = 0; k < NZ; k++) for (let j = 0; j < NX; j++) {
+    const i = k * NX + j, x = X0 + j * C, z = Z0 + k * C, h = hs[i];
+    pos[i * 3] = x; pos[i * 3 + 1] = h; pos[i * 3 + 2] = z;
+    const hl = hs[k * NX + Math.max(j - 1, 0)], hr = hs[k * NX + Math.min(j + 1, NX - 1)], hu = hs[Math.max(k - 1, 0) * NX + j], hd = hs[Math.min(k + 1, NZ - 1) * NX + j];
+    let nx = (hl - hr) / (2 * C), ny = 1, nz = (hu - hd) / (2 * C); const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    nrm[i * 3] = nx; nrm[i * 3 + 1] = ny; nrm[i * 3 + 2] = nz;
+    const slope = Math.sqrt(1 / (ny * ny) - 1);
+    let c = [62 + 18 * V.fbm(x * 0.01, z * 0.01, 507, 2), 96 + 20 * V.fbm(x * 0.013, z * 0.013, 509, 2), 54];  // 森
+    if (slope > 1.1) c = [112, 112, 104];                     // 岩の斜面
+    else if (slope > 0.75) c = [86, 98, 70];                   // 急な森
+    let ax = null;
+    if (z < 0) ax = valley.riverX[0] + (-z) * 0.25; else if (z > H - 1) ax = valley.riverX[H - 1] - (z - (H - 1)) * 0.45;
+    if (ax !== null && Math.abs(x - ax) < 9) c = [48, 92, 110];  // 谷の外へ続く川
+    col[i * 4] = c[0] / 255; col[i * 4 + 1] = c[1] / 255; col[i * 4 + 2] = c[2] / 255; col[i * 4 + 3] = 1;
+  }
+  // 谷の中（歩ける細かい地形の内側）のます目は描かない。粗い 12 m の三角形が、彫った所（岩屋や滝つぼの岩壁の下）に突き出すため
+  const inside = (x, z) => x >= 0 && x <= W - 1 && z >= 0 && z <= H - 1;
+  const idxList = [];
+  for (let k = 0; k < NZ - 1; k++) for (let j = 0; j < NX - 1; j++) {
+    const x0 = X0 + j * C, z0 = Z0 + k * C, x1 = x0 + C, z1 = z0 + C;
+    if (inside(x0, z0) && inside(x1, z0) && inside(x0, z1) && inside(x1, z1)) continue;
+    const a = k * NX + j, b = a + 1, c2 = a + NX, d = c2 + 1;
+    idxList.push(a, c2, b, b, c2, d);
+  }
+  return uploadMesh(pos, nrm, col, new Uint16Array(idxList));
+}
+// 岩屋の屋根（高さの絵では岩の天井を表せないので、試作では張り出した岩の板で置く）
+function buildShelterRoof() {
+  const sh = valley.shelter; if (!sh) return null;
+  const x0 = sh.x0 - sh.overhang, x1 = sh.x0 + sh.depth + 1, z0 = sh.z - sh.width * 0.5 - 0.8, z1 = sh.z + sh.width * 0.5 + 0.8;
+  const y0 = sh.floor + sh.roofHeight, y1 = y0 + 6.5; // 屋根の岩は、岩の張り出しの上の近くまで埋める
+  const P = [], N = [], Cl = [], I = [];
+  const face = (a, b, c, d, n) => { const base = P.length / 3; for (const v of [a, b, c, d]) { P.push(...v); N.push(...n); Cl.push(0.36, 0.40, 0.30, 1); } I.push(base, base + 1, base + 2, base, base + 2, base + 3); };
+  face([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [0, 1, 0]);
+  face([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0]);
+  face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0]);
+  face([x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [0, 0, -1]);
+  face([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1]);
+  return uploadMesh(new Float32Array(P), new Float32Array(N), new Float32Array(Cl), new Uint16Array(I));
+}
+const outerMesh = buildOuterMesh();
+const shelterRoof = buildShelterRoof();
+
+// 境目の物（巨木、倒木と根返り、笹藪、シダの藪）を簡単な形で描く。巨岩の重なりは高さの絵に入っている
+// 拠点のランタン（川側。地面から 1.25 m）
+const LANTERN = (() => { const C = valley.layout.camp; const x = C.x + 0.5, z = C.z - 3; return [x, groundAt(x, z) + 1.25, z]; })(); // テントの横（拠点から見て北東。南西を見る絵の前に立たない）
+function buildPropsMesh() {
+  const P = [], N = [], Cl = [], I = [];
+  const vert = (p, n, c) => { P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); Cl.push(c[0] / 255, c[1] / 255, c[2] / 255, 1); return P.length / 3 - 1; };
+  const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  function cylinder(p0, p1, r0, r1, seg, col) {
+    const ax = norm([p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]);
+    const u = norm(cross(ax, Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), w = cross(ax, u);
+    const base = P.length / 3;
+    for (let k = 0; k <= seg; k++) {
+      const a = k / seg * Math.PI * 2, d = [u[0] * Math.cos(a) + w[0] * Math.sin(a), u[1] * Math.cos(a) + w[1] * Math.sin(a), u[2] * Math.cos(a) + w[2] * Math.sin(a)];
+      vert([p0[0] + d[0] * r0, p0[1] + d[1] * r0, p0[2] + d[2] * r0], d, col);
+      vert([p1[0] + d[0] * r1, p1[1] + d[1] * r1, p1[2] + d[2] * r1], d, col);
+    }
+    for (let k = 0; k < seg; k++) { const a = base + k * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  function ellipsoid(c, rx, ry, rz, col, flatBottom) {
+    const lat = 7, lon = 12, base = P.length / 3;
+    for (let a = 0; a <= lat; a++) {
+      const th = (flatBottom ? 0.5 : 1) * Math.PI * a / lat, sy = Math.cos(th), sr = Math.sin(th);
+      for (let b = 0; b <= lon; b++) {
+        const ph = b / lon * Math.PI * 2, nx = sr * Math.cos(ph), nz = sr * Math.sin(ph);
+        vert([c[0] + nx * rx, c[1] + sy * ry, c[2] + nz * rz], norm([nx / rx, sy / ry, nz / rz]), col);
+      }
+    }
+    for (let a = 0; a < lat; a++) for (let b = 0; b < lon; b++) {
+      const i0 = base + a * (lon + 1) + b, i1 = i0 + lon + 1;
+      I.push(i0, i1, i0 + 1, i0 + 1, i1, i1 + 1);
+    }
+  }
+  function disk(c, nrm, r, col) {
+    const n = norm(nrm), u = norm(cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), w = cross(n, u);
+    const center = vert(c, n, col), seg = 14;
+    for (let k = 0; k <= seg; k++) { const a = k / seg * Math.PI * 2; vert([c[0] + (u[0] * Math.cos(a) + w[0] * Math.sin(a)) * r, c[1] + (u[1] * Math.cos(a) + w[1] * Math.sin(a)) * r, c[2] + (u[2] * Math.cos(a) + w[2] * Math.sin(a)) * r], n, col); }
+    for (let k = 0; k < seg; k++) I.push(center, center + 1 + k, center + 2 + k);
+  }
+  for (const pr of valley.props) {
+    if (pr.type === "tree") {
+      const trunkTop = pr.y + pr.height * 0.6;
+      cylinder([pr.x, pr.y - 0.5, pr.z], [pr.x, trunkTop, pr.z], pr.trunkR, pr.trunkR * 0.55, 12, [92, 72, 54]);
+      cylinder([pr.x, pr.y - 0.3, pr.z], [pr.x, pr.y + 1.6, pr.z], pr.trunkR * 1.8, pr.trunkR, 12, [86, 70, 52]); // 根の張り出し
+      ellipsoid([pr.x, pr.y + pr.height * 0.68, pr.z], pr.canopyR, pr.height * 0.3, pr.canopyR * 0.9, [46, 76, 40], false);
+    } else if (pr.type === "log") {
+      const y = pr.y + pr.r * 0.8;
+      cylinder([pr.x - pr.dx * pr.len * 0.5, y, pr.z - pr.dz * pr.len * 0.5], [pr.x + pr.dx * pr.len * 0.5, y, pr.z + pr.dz * pr.len * 0.5], pr.r, pr.r * 0.7, 10, [98, 92, 64]);
+      disk([pr.x - pr.dx * pr.len * 0.5, pr.y + pr.rp * 0.75, pr.z - pr.dz * pr.len * 0.5], [pr.dx, 0, pr.dz], pr.rp, [84, 68, 50]); // 根返りの根の板
+    } else if (pr.type === "sasa" || pr.type === "fern") {
+      const tall = pr.type === "sasa" ? 1.5 : 1.0, col = pr.type === "sasa" ? [92, 124, 62] : [64, 104, 52];
+      // 藪の塊（楕円の向きを、いくつかの塊で表す）
+      for (let j = 0; j < 5; j++) {
+        const a = j / 5 * Math.PI * 2, rr = j === 0 ? 0 : 0.45;
+        const ox = Math.cos(a) * rr * pr.rx, oz = Math.sin(a) * rr * pr.rz;
+        const cx = pr.x + ox * pr.ca - oz * pr.sa, cz = pr.z + ox * pr.sa + oz * pr.ca;
+        ellipsoid([cx, groundAt(cx, cz) - 0.2, cz], pr.rx * 0.6, tall, pr.rz * 0.6, col, true);
+      }
+    }
+  }
+  // 拠点のテントとランタン（試作の簡単な形）。テントの入口は南西（峡谷の方）を向く
+  {
+    const C = valley.layout.camp, a = 232 * Math.PI / 180;
+    const fx = Math.sin(a), fz = -Math.cos(a), rx = Math.cos(a), rz = Math.sin(a);
+    const cx = C.x + 2.5, cz = C.z - 1.5, gy = groundAt(cx, cz);
+    const Lh = 1.4, Wd = 1.15, Hh = 1.45;                 // 半分の長さ、半分の幅、高さ
+    const pt = (u, w, y) => [cx + fx * u + rx * w, gy + y, cz + fz * u + rz * w];
+    const col = [98, 112, 76], center = [cx, gy + 0.5, cz];
+    const outward = (n, f) => (n[0] * (f[0] - center[0]) + n[1] * (f[1] - center[1]) + n[2] * (f[2] - center[2]) < 0) ? [-n[0], -n[1], -n[2]] : n;
+    const face = (pts) => {
+      const e1 = [pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]], e2 = [pts[2][0] - pts[0][0], pts[2][1] - pts[0][1], pts[2][2] - pts[0][2]];
+      const fc = pts.reduce((m, q) => [m[0] + q[0] / pts.length, m[1] + q[1] / pts.length, m[2] + q[2] / pts.length], [0, 0, 0]);
+      const n = outward(norm(cross(e1, e2)), fc), b = P.length / 3;
+      for (const q of pts) vert(q, n, col);
+      if (pts.length === 4) I.push(b, b + 1, b + 2, b, b + 2, b + 3); else I.push(b, b + 1, b + 2);
+    };
+    const fl = pt(Lh, -Wd, 0), fr = pt(Lh, Wd, 0), bl = pt(-Lh, -Wd, 0), br = pt(-Lh, Wd, 0), ft = pt(Lh, 0, Hh), bt = pt(-Lh, 0, Hh);
+    face([fl, ft, bt, bl]); face([fr, br, bt, ft]); face([fl, fr, ft]); face([bl, bt, br]);
+    cylinder([LANTERN[0], LANTERN[1] - 1.25, LANTERN[2]], [LANTERN[0], LANTERN[1] + 0.2, LANTERN[2]], 0.035, 0.03, 6, [60, 52, 44]);
+    cylinder([LANTERN[0], LANTERN[1] - 0.12, LANTERN[2]], [LANTERN[0], LANTERN[1] + 0.12, LANTERN[2]], 0.11, 0.11, 8, [235, 190, 120]);
+  }
+  return uploadMesh(new Float32Array(P), new Float32Array(N), new Float32Array(Cl), new Uint16Array(I));
+}
+const propsMesh = buildPropsMesh();
+
+function bindMesh(m) {
+  bindAttrib(loc.aPos, m.pos, 3); bindAttrib(loc.aNrm, m.nrm, 3); bindAttrib(loc.aCol, m.col, 4);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.idx);
+}
+
+// ---- 行列 ----
+function perspective(fovy, aspect, near, far) { const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far); return [f / aspect,0,0,0, 0,f,0,0, 0,0,(far + near) * nf,-1, 0,0,2 * far * near * nf,0]; }
+function lookAt(e, c, u) {
+  let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2]; let l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
+  let xx = u[1] * zz - u[2] * zy, xy = u[2] * zx - u[0] * zz, xz = u[0] * zy - u[1] * zx; l = Math.hypot(xx, xy, xz); xx /= l; xy /= l; xz /= l;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  return [xx,yx,zx,0, xy,yy,zy,0, xz,yz,zz,0, -(xx*e[0]+xy*e[1]+xz*e[2]), -(yx*e[0]+yy*e[1]+yz*e[2]), -(zx*e[0]+zy*e[1]+zz*e[2]), 1];
+}
+function mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+
+// ---- カメラ ----
+const EYE = 1.6;
+const cam = { mode: "orbit", target: [W / 2, 30, H / 2], dist: 330, yaw: 0.6, pitch: 0.75, pos: [valley.layout.camp.x, 0, valley.layout.camp.z], look: 0 };
+function groundAt(x, z) {
+  const xi = Math.max(0, Math.min(W - 2, Math.floor(x))), zi = Math.max(0, Math.min(H - 2, Math.floor(z)));
+  const fx = Math.max(0, Math.min(1, x - xi)), fz = Math.max(0, Math.min(1, z - zi));
+  const h00 = height[zi * W + xi], h10 = height[zi * W + xi + 1], h01 = height[(zi + 1) * W + xi], h11 = height[(zi + 1) * W + xi + 1];
+  return (h00 * (1 - fx) + h10 * fx) * (1 - fz) + (h01 * (1 - fx) + h11 * fx) * fz;
+}
+function walkableAt(x, z) { const xi = Math.round(x), zi = Math.round(z); if (xi < 0 || zi < 0 || xi >= W || zi >= H) return false; return walk[zi * W + xi] === 1; }
+function setMode(m) {
+  cam.mode = m;
+  document.getElementById("bOrbit").classList.toggle("on", m === "orbit");
+  document.getElementById("bFps").classList.toggle("on", m === "fps");
+  if (m === "fps") { cam.pos[1] = groundAt(cam.pos[0], cam.pos[2]); }
+  drawMap();
+}
+document.getElementById("bOrbit").onclick = () => setMode("orbit");
+document.getElementById("bFps").onclick = () => setMode("fps");
+map.addEventListener("click", (e) => {
+  const r = map.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * W, z = (e.clientY - r.top) / r.height * H;
+  cam.pos = [x, groundAt(x, z), z];
+  setMode("fps");
+});
+
+let drag = null;
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("mousedown", (e) => {
+  if (cam.mode === "fps") { canvas.requestPointerLock(); return; }
+  drag = { x: e.clientX, y: e.clientY, b: e.button };
+});
+window.addEventListener("mouseup", () => drag = null);
+window.addEventListener("mousemove", (e) => {
+  if (cam.mode === "fps" && document.pointerLockElement === canvas) {
+    cam.yaw += e.movementX * 0.0025; cam.look = Math.max(-1.3, Math.min(1.3, cam.look - e.movementY * 0.0025)); return;
+  }
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.b === 0) { cam.yaw += dx * 0.006; cam.pitch = Math.max(0.08, Math.min(1.5, cam.pitch + dy * 0.006)); }
+  else { const s = cam.dist * 0.0018; cam.target[0] -= (Math.cos(cam.yaw) * dx - Math.sin(cam.yaw) * dy) * s; cam.target[2] -= (Math.sin(cam.yaw) * dx + Math.cos(cam.yaw) * dy) * s; }
+});
+canvas.addEventListener("wheel", (e) => { e.preventDefault(); if (cam.mode === "orbit") cam.dist = Math.max(20, Math.min(1800, cam.dist * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+const keys = {};
+window.addEventListener("keydown", e => { keys[e.code] = true; });
+window.addEventListener("keyup", e => { keys[e.code] = false; });
+
+let last = performance.now(), mapTimer = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (cam.mode === "fps") {
+    const ci = Math.round(cam.pos[2]) * W + Math.round(cam.pos[0]);
+    const inThicket = valley.slow && valley.slow[ci] === 1;
+    const sp = valley.layout.walk.speed * (keys.ShiftLeft || keys.ShiftRight ? 4 : 1) * (inThicket ? valley.layout.props.thicket.slowFactor : 1); // 藪の中は遅い
+    let f = 0, s = 0;
+    if (keys.KeyW) f += 1; if (keys.KeyS) f -= 1; if (keys.KeyD) s += 1; if (keys.KeyA) s -= 1;
+    if (f || s) {
+      const l = Math.hypot(f, s); f /= l; s /= l;
+      const mx = (Math.sin(cam.yaw) * f + Math.cos(cam.yaw) * s) * sp * dt;
+      const mz = (-Math.cos(cam.yaw) * f + Math.sin(cam.yaw) * s) * sp * dt;
+      // 歩ける範囲の外へは出ない（軸ごとに試して、壁に沿って滑る）
+      if (walkableAt(cam.pos[0] + mx, cam.pos[2] + mz)) { cam.pos[0] += mx; cam.pos[2] += mz; }
+      else if (walkableAt(cam.pos[0] + mx, cam.pos[2])) cam.pos[0] += mx;
+      else if (walkableAt(cam.pos[0], cam.pos[2] + mz)) cam.pos[2] += mz;
+      mapTimer += dt; if (mapTimer > 0.25) { mapTimer = 0; drawMap(); }
+    }
+    cam.pos[1] += (groundAt(cam.pos[0], cam.pos[2]) - cam.pos[1]) * Math.min(1, dt * 12);
+    const i = Math.round(cam.pos[2]) * W + Math.round(cam.pos[0]);
+    const P = valley.layout.plunge, dF = Math.min(...P.chutes.map(c => Math.hypot(cam.pos[0] - c.x, cam.pos[2] - (P.lipZ + 2))));
+    document.getElementById("hud").textContent = `位置 x ${cam.pos[0].toFixed(0)} m, z ${cam.pos[2].toFixed(0)} m, 高さ ${cam.pos[1].toFixed(1)} m ／ ${KIND_NAME[kind[i]] || ""}${waterDepth(i) > 0 ? "（水深 " + waterDepth(i).toFixed(2) + " m）" : ""}${valley.slow && valley.slow[i] ? "（藪の中。歩きが遅い）" : ""} ／ 滝まで ${dF.toFixed(0)} m`;
+  } else {
+    document.getElementById("hud").textContent = "";
+  }
+  if (mistProg) updateMist(dt);
+  render();
+  updateAudio();
+  requestAnimationFrame(frame);
+}
+
+// ---- 音（滝と瀬。外部の音の素材を使わず、雑音を絞って作る。位置と向きで左右と距離を変える） ----
+let audio = null;
+let lastEye = [W / 2, 60, H / 2], lastDir = [0, 0, -1];
+function makeNoise(ctx, seconds, brown) {
+  const n = Math.floor(ctx.sampleRate * seconds), buf = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch); let last = 0;
+    for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; }
+  }
+  return buf;
+}
+function makeSource(ctx, opts) {
+  // 雑音 → 絞り → 揺らぎ → 位置
+  const src = ctx.createBufferSource(); src.buffer = opts.buffer; src.loop = true;
+  const filt = ctx.createBiquadFilter(); filt.type = opts.filterType; filt.frequency.value = opts.freq; filt.Q.value = opts.q || 0.7;
+  const gain = ctx.createGain(); gain.gain.value = opts.gain;
+  const lfo = ctx.createOscillator(), lfoGain = ctx.createGain();
+  lfo.frequency.value = opts.flutterHz || 0.3; lfoGain.gain.value = opts.gain * (opts.flutter || 0.15);
+  lfo.connect(lfoGain); lfoGain.connect(gain.gain);
+  const pan = ctx.createPanner();
+  pan.panningModel = "HRTF"; pan.distanceModel = "inverse";
+  pan.refDistance = opts.ref; pan.rolloffFactor = opts.rolloff; pan.maxDistance = 500;
+  pan.positionX.value = opts.pos[0]; pan.positionY.value = opts.pos[1]; pan.positionZ.value = opts.pos[2];
+  src.connect(filt); filt.connect(gain); gain.connect(pan); pan.connect(opts.out);
+  src.start(); lfo.start();
+  return { src, gain, pan };
+}
+function startAudio() {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const master = ctx.createGain(); master.gain.value = 0.8; master.connect(ctx.destination);
+  const white = makeNoise(ctx, 3, false), brown = makeNoise(ctx, 3, true);
+  const P = valley.layout.plunge;
+  const impacts = V.fallsImpacts(valley.layout);
+  for (const p of impacts) {
+    const pos = [p.x, p.y, p.z - 1];
+    if (p.big) {
+      // 二股の滝（左右に 1 つずつ）: 低い轟き（茶色の雑音）と、しぶきのざわめき（白い雑音の中域）の 2 層。遠くまで届く。左右で揺らぎの速さを変える
+      makeSource(ctx, { buffer: brown, filterType: "lowpass", freq: 420, gain: 1.1, ref: 12, rolloff: 0.75, pos, out: master, flutter: 0.1, flutterHz: 0.13 + p.x * 0.001 });
+      makeSource(ctx, { buffer: white, filterType: "bandpass", freq: 1300 + (p.x - P.x) * 15, q: 0.5, gain: 0.4, ref: 9, rolloff: 0.9, pos, out: master, flutter: 0.2, flutterHz: 0.37 + p.x * 0.002 });
+    } else {
+      // 段々の落ち込み: 小さく明るい音。近くでだけ
+      makeSource(ctx, { buffer: white, filterType: "bandpass", freq: 1900, q: 0.7, gain: 0.25, ref: 4, rolloff: 1.3, pos, out: master, flutter: 0.3, flutterHz: 0.8 });
+    }
+  }
+  const fallsPos = [P.x, (P.topSurf + P.surf) * 0.5, P.lipZ + 2];
+  // 瀬（3 の辺り）と、滝つぼの出口: 明るいさらさら。近くでだけ
+  makeSource(ctx, { buffer: white, filterType: "bandpass", freq: 2600, q: 0.8, gain: 0.35, ref: 5, rolloff: 1.4, pos: [104, valley.riverSurf[118] + 0.3, 118], out: master, flutter: 0.3, flutterHz: 0.9 });
+  makeSource(ctx, { buffer: white, filterType: "bandpass", freq: 2200, q: 0.8, gain: 0.2, ref: 4, rolloff: 1.4, pos: [97, P.surf + 0.3, P.z + P.rz + 2], out: master, flutter: 0.3, flutterHz: 0.7 }); // 滝つぼの出口
+  // 谷を渡る風: 位置の無い、ごく小さな低い音
+  const wind = ctx.createBufferSource(); wind.buffer = brown; wind.loop = true;
+  const wf = ctx.createBiquadFilter(); wf.type = "lowpass"; wf.frequency.value = 300;
+  const wg = ctx.createGain(); wg.gain.value = 0.08;
+  wind.connect(wf); wf.connect(wg); wg.connect(master); wind.start();
+  audio = { ctx, master, fallsPos };
+}
+function updateAudio() {
+  if (!audio) return;
+  const L = audio.ctx.listener;
+  const set = (p, v) => { if (p) p.value = v; };
+  if (L.positionX) { set(L.positionX, lastEye[0]); set(L.positionY, lastEye[1]); set(L.positionZ, lastEye[2]); set(L.forwardX, lastDir[0]); set(L.forwardY, lastDir[1]); set(L.forwardZ, lastDir[2]); set(L.upX, 0); set(L.upY, 1); set(L.upZ, 0); }
+  else { L.setPosition(lastEye[0], lastEye[1], lastEye[2]); L.setOrientation(lastDir[0], lastDir[1], lastDir[2], 0, 1, 0); }
+}
+document.getElementById("bSound").onclick = () => {
+  const b = document.getElementById("bSound");
+  if (!audio) { startAudio(); b.classList.add("on"); b.textContent = "音を止める"; return; }
+  if (audio.ctx.state === "running") { audio.ctx.suspend(); b.classList.remove("on"); b.textContent = "音を出す"; }
+  else { audio.ctx.resume(); b.classList.add("on"); b.textContent = "音を止める"; }
+};
+
+// ---- 時刻（V4）: 太陽（夜は月）の向きと色、まわりの明るさ、空の色、霧、ランタン。数は推測 ----
+// az は北から東回りの向き（度）、el は高さ（度）。谷は南西に開くので、夕日は南西の峡谷の方へ沈む
+const TIMES = {
+  morning: { name: "朝", az: 95, el: 9, sun: [1.0, 0.80, 0.60], amb: [0.30, 0.31, 0.36], zenith: [0.48, 0.62, 0.80], horizon: [0.93, 0.86, 0.78], fog: [0.86, 0.84, 0.80], fogMul: 2.4, night: 0, lantern: 0 },
+  day: { name: "昼", az: 165, el: 58, sun: [1.0, 0.96, 0.88], amb: [0.36, 0.39, 0.44], zenith: [0.33, 0.53, 0.80], horizon: [0.76, 0.83, 0.88], fog: [0.74, 0.81, 0.86], fogMul: 1, night: 0, lantern: 0 },
+  cloudy: { name: "曇り", az: 170, el: 50, sun: [0.42, 0.43, 0.45], amb: [0.44, 0.46, 0.48], zenith: [0.60, 0.63, 0.67], horizon: [0.76, 0.78, 0.79], fog: [0.74, 0.76, 0.77], fogMul: 1.8, night: 0, lantern: 0 },
+  evening: { name: "夕方", az: 250, el: 6, sun: [1.1, 0.62, 0.34], amb: [0.26, 0.24, 0.30], zenith: [0.28, 0.36, 0.58], horizon: [0.98, 0.70, 0.48], fog: [0.82, 0.64, 0.52], fogMul: 1.3, night: 0, lantern: 0.25 },
+  night: { name: "夜", az: 140, el: 38, sun: [0.30, 0.36, 0.50], amb: [0.07, 0.085, 0.13], zenith: [0.015, 0.025, 0.06], horizon: [0.06, 0.08, 0.13], fog: [0.05, 0.07, 0.11], fogMul: 1.2, night: 1, lantern: 1 },
+};
+function makeLight(key) {
+  const t = TIMES[key], deg = Math.PI / 180, az = t.az * deg, el = t.el * deg;
+  return Object.assign({ key }, t, { dir: [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)] });
+}
+let light = makeLight("day");
+const lanternColor = () => [1.0 * 2.2 * light.lantern, 0.58 * 2.2 * light.lantern, 0.25 * 2.2 * light.lantern];
+const mistTint = () => [0, 1, 2].map(k => Math.min(1.1, light.amb[k] * 1.6 + light.sun[k] * 0.5));
+const lanternGlow = (() => {
+  const pb = gl.createBuffer(), ib = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(LANTERN), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([1.4, 0.9]), gl.STATIC_DRAW);
+  return { pb, ib };
+})();
+function render() {
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  const fog = light.fog;
+  gl.clearColor(fog[0], fog[1], fog[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  let eye, center;
+  if (cam.mode === "orbit") {
+    eye = [cam.target[0] + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, cam.target[1] + Math.sin(cam.pitch) * cam.dist, cam.target[2] + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist];
+    center = cam.target;
+  } else {
+    eye = [cam.pos[0], cam.pos[1] + EYE, cam.pos[2]];
+    center = [eye[0] + Math.sin(cam.yaw) * Math.cos(cam.look), eye[1] + Math.sin(cam.look), eye[2] - Math.cos(cam.yaw) * Math.cos(cam.look)];
+  }
+  lastEye = eye; { const dx = center[0] - eye[0], dy = center[1] - eye[1], dz = center[2] - eye[2], l = Math.hypot(dx, dy, dz); lastDir = [dx / l, dy / l, dz / l]; }
+  const fov = cam.mode === "fps" ? 1.15 : 0.9;
+  const proj = perspective(fov, canvas.width / canvas.height, cam.mode === "fps" ? 0.1 : 1, 5000);
+  const vp = mul(proj, lookAt(eye, center, [0, 1, 0]));
+  const vpF = new Float32Array(vp);
+  const fogDensity = (cam.mode === "fps" ? 0.0016 : 0.0007) * light.fogMul; // 遠くの山並みが霞んで見える濃さ（朝は川霧で濃い）
+  const time = (performance.now() / 1000) % 1000;
+  // 空
+  if (skyProg) {
+    gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+    gl.useProgram(skyProg); resetAttribs(); bindAttrib(sloc.aPos, skyTri, 2);
+    gl.uniformMatrix4fv(sloc.uInvVP, false, new Float32Array(invert4(vp)));
+    gl.uniform3fv(sloc.uEye, eye); gl.uniform3fv(sloc.uSun, light.dir); gl.uniform3fv(sloc.uZenith, light.zenith); gl.uniform3fv(sloc.uHorizon, light.horizon);
+    gl.uniform3fv(sloc.uSunColor, light.sun); gl.uniform1f(sloc.uNight, light.night);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
+  }
+  gl.enable(gl.DEPTH_TEST);
+  // 地形と物
+  gl.useProgram(prog); resetAttribs();
+  gl.uniformMatrix4fv(loc.uVP, false, vpF);
+  gl.uniform3fv(loc.uSun, light.dir); gl.uniform3fv(loc.uEye, eye); gl.uniform3fv(loc.uFog, fog);
+  gl.uniform3fv(loc.uSunColor, light.sun); gl.uniform3fv(loc.uAmbient, light.amb); gl.uniform3fv(loc.uLanternPos, LANTERN); gl.uniform3fv(loc.uLanternColor, lanternColor());
+  gl.uniform1f(loc.uFogDensity, fogDensity);
+  gl.uniform1f(loc.uWater, 0); gl.disable(gl.BLEND);
+  bindMesh(outerMesh); gl.drawElements(gl.TRIANGLES, outerMesh.count, gl.UNSIGNED_SHORT, 0);
+  bindMesh(terrainMesh); gl.drawElements(gl.TRIANGLES, terrainMesh.count, gl.UNSIGNED_SHORT, 0);
+  if (shelterRoof) { gl.disable(gl.CULL_FACE); bindMesh(shelterRoof); gl.drawElements(gl.TRIANGLES, shelterRoof.count, gl.UNSIGNED_SHORT, 0); }
+  bindMesh(propsMesh); gl.drawElements(gl.TRIANGLES, propsMesh.count, gl.UNSIGNED_SHORT, 0);
+  // 水面（V3）
+  if (waterProg) {
+    gl.useProgram(waterProg); resetAttribs();
+    bindAttrib(wloc.aPos, waterMesh.pos, 3); bindAttrib(wloc.aFlow, waterMesh.flw, 2); bindAttrib(wloc.aInfo, waterMesh.info, 4);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gridIndex.buf);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, noiseTex); gl.uniform1i(wloc.uNoise, 0);
+    gl.uniformMatrix4fv(wloc.uVP, false, vpF); gl.uniform1f(wloc.uTime, time);
+    gl.uniform3fv(wloc.uEye, eye); gl.uniform3fv(wloc.uSun, light.dir); gl.uniform3fv(wloc.uFog, fog); gl.uniform1f(wloc.uFogDensity, fogDensity);
+    gl.uniform3fv(wloc.uZenith, light.zenith); gl.uniform3fv(wloc.uHorizon, light.horizon);
+    gl.uniform3fv(wloc.uSunColor, light.sun); gl.uniform3fv(wloc.uAmbient, light.amb); gl.uniform3fv(wloc.uLanternPos, LANTERN); gl.uniform3fv(wloc.uLanternColor, lanternColor());
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawElements(gl.TRIANGLES, gridIndex.count, gl.UNSIGNED_SHORT, 0);
+  }
+  // 滝のしぶきの霧
+  if (mistProg) {
+    gl.useProgram(mistProg); resetAttribs();
+    bindAttrib(mloc.aPos, mist.pb, 3); bindAttrib(mloc.aInfo, mist.ib, 2);
+    gl.uniformMatrix4fv(mloc.uVP, false, vpF); gl.uniform1f(mloc.uScale, canvas.height / (2 * Math.tan(fov / 2)));
+    gl.uniform3fv(mloc.uFog, fog); gl.uniform1f(mloc.uFogDensity, fogDensity); gl.uniform3fv(mloc.uTint, mistTint());
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    gl.drawArrays(gl.POINTS, 0, mist.N);
+    // ランタンの光の玉（夕方と夜。足し合わせて光らせる）
+    if (light.lantern > 0) {
+      resetAttribs(); bindAttrib(mloc.aPos, lanternGlow.pb, 3); bindAttrib(mloc.aInfo, lanternGlow.ib, 2);
+      gl.uniform3fv(mloc.uTint, [1.15, 0.72, 0.36].map(v => v * light.lantern));
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.drawArrays(gl.POINTS, 0, 1);
+    }
+    gl.depthMask(true);
+  }
+  gl.disable(gl.BLEND);
+  resetAttribs();
+}
+
+// ---- ボタン ----
+function toggle(id, key) { const b = document.getElementById(id); b.onclick = () => { opt[key] = !opt[key]; b.classList.toggle("on", opt[key]); drawMap(); }; }
+toggle("bWalk", "walk"); toggle("bContour", "contour"); toggle("bMarkers", "markers"); toggle("bFlow", "flow");
+document.getElementById("bExport").onclick = () => {
+  const files = V.exportFiles(valley);
+  for (const [name, data] of Object.entries(files)) {
+    const blob = new Blob([data], { type: name.endsWith(".json") ? "application/json" : "application/octet-stream" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+};
+
+// ---- 印の一覧（地図の丸の数字が何の場所か。説明は valley_core.js の markers の note） ----
+function standAt(m) {
+  const deg = Math.PI / 180;
+  let x = m.view.x, z = m.view.z;
+  if (m.view.shelter && valley.shelter) { x = valley.shelter.x0 + 1.5; z = valley.shelter.z; }
+  cam.pos = [x, groundAt(x, z), z];
+  cam.yaw = m.view.yaw * deg; cam.look = (m.view.look || 0) * deg;
+  setMode("fps");
+  canvas.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+(() => {
+  const list = document.getElementById("markerList");
+  for (const m of valley.layout.markers) {
+    const li = document.createElement("li");
+    const num = document.createElement("span"); num.className = "mnum"; num.textContent = String(m.id);
+    const text = document.createElement("span");
+    const name = document.createElement("b"); name.textContent = m.name;
+    const note = document.createElement("div"); note.className = "muted"; note.textContent = m.note || "";
+    text.append(name, note);
+    if (m.view) { const b = document.createElement("button"); b.textContent = "ここに立つ"; b.onclick = () => standAt(m); text.append(b); }
+    li.append(num, text);
+    list.append(li);
+  }
+})();
+
+// ---- 時刻のボタンと、見せ場の絵（基準の絵）の一覧 ----
+function setTime(key) {
+  if (!TIMES[key]) return;
+  light = makeLight(key);
+  for (const b of document.querySelectorAll("#timeRow button")) b.classList.toggle("on", b.dataset.time === key);
+}
+for (const b of document.querySelectorAll("#timeRow button")) b.onclick = () => setTime(b.dataset.time);
+function showShot(sh) { setTime(sh.time); standAt({ view: sh.view }); }
+(() => {
+  const list = document.getElementById("shotList");
+  valley.layout.shots.forEach((sh, k) => {
+    const li = document.createElement("li");
+    const num = document.createElement("span"); num.className = "mnum"; num.textContent = String(k + 1);
+    const text = document.createElement("span");
+    const name = document.createElement("b"); name.textContent = `${sh.name}（${TIMES[sh.time].name}）`;
+    const note = document.createElement("div"); note.className = "muted"; note.textContent = sh.note;
+    const b = document.createElement("button"); b.textContent = "この絵を見る"; b.onclick = () => showShot(sh);
+    text.append(name, note, b); li.append(num, text); list.append(li);
+  });
+})();
+
+// URL で視点を決める（撮影用）: ?mode=fps&x=135&z=151&yaw=200&look=-5 ／ ?mode=orbit&yaw=35&pitch=40&dist=330
+(() => {
+  const q = new URLSearchParams(location.search);
+  const num = (k, d) => (q.has(k) && Number.isFinite(parseFloat(q.get(k)))) ? parseFloat(q.get(k)) : d;
+  const deg = Math.PI / 180;
+  if (q.get("mode") === "fps") {
+    const x = num("x", cam.pos[0]), z = num("z", cam.pos[2]);
+    cam.pos = [x, groundAt(x, z), z];
+    cam.yaw = num("yaw", 0) * deg; cam.look = num("look", 0) * deg;
+    setMode("fps");
+  } else if (q.get("mode") === "orbit") {
+    cam.yaw = num("yaw", cam.yaw / deg) * deg; cam.pitch = num("pitch", cam.pitch / deg) * deg; cam.dist = num("dist", cam.dist);
+    cam.target = [num("tx", cam.target[0]), num("ty", cam.target[1]), num("tz", cam.target[2])];
+  }
+  // ?time=night（時刻）、?shot=night_camp（見せ場の絵）、?shotmode=1（3D だけを窓いっぱいに。tests/shots.sh で撮る）
+  if (q.has("time")) setTime(q.get("time"));
+  if (q.has("shot")) { const sh = valley.layout.shots.find(t => t.id === q.get("shot")); if (sh) showShot(sh); }
+  if (q.get("shotmode") === "1") { document.body.classList.add("shot"); canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+})();
+drawMap();
+requestAnimationFrame(frame);
+
+// ---- V2: 流れを少しずつ焼く（画面を止めない） ----
+const baker = V.createFlowBaker(valley);
+const bakeStart = performance.now();
+function bakeChunk() {
+  const done = baker.step(120);
+  document.getElementById("bakeState").textContent = `流れを焼いています… ${Math.round(baker.progress * 100)}%`;
+  if (!done) { setTimeout(bakeChunk, 0); return; }
+  baker.finish();
+  const F = V.measureFlow(valley);
+  window.__valleyFlow = F;
+  document.getElementById("bakeState").textContent = `流れを焼いた（${((performance.now() - bakeStart) / 1000).toFixed(1)} 秒。浅水の計算 ${baker.total} 歩）`;
+  const add = [
+    ["流れ: 瀬の平均の速さ", fmt(F.riffleSpeed, 2) + " m/s", ""],
+    ["流れ: 中の淵の平均の速さ", fmt(F.poolSpeed, 2) + " m/s", ""],
+    ["流れ: 淀みの平均の速さ", fmt(F.glideSpeed, 2) + " m/s", ""],
+    ["流れ: いちばん速い所", fmt(F.maxSpeed, 2) + " m/s", F.maxSpeed > 4 ? "bad" : ""],
+    ["流れ: 入る水と出る水", fmt(F.inflow, 2) + " / " + fmt(F.outflow, 2) + " m³/s", Math.abs(F.outflow - F.inflow) > 0.4 ? "bad" : ""],
+    ["流れ: 下流を向く割合", fmt(F.downstreamShare * 100, 1) + " %", F.downstreamShare < 0.95 ? "bad" : ""],
+    ["流れ: 川の外へ漏れた枡（0 が正しい）", String(F.leakCells), F.leakCells ? "bad" : ""],
+  ];
+  document.getElementById("stats").insertAdjacentHTML("beforeend", add.map(r => `<tr><td>${r[0]}</td><td class="v ${r[2]}">${r[1]}</td></tr>`).join(""));
+  waterMesh = makeWaterV3();
+  drawMap();
+  window.__valleyBaked = true;
+  document.body.dataset.baked = "1";
+}
+setTimeout(bakeChunk, 30);
+window.__valleyReady = { measure: M, version: valley.version };
+</script>
+</body>
+</html>

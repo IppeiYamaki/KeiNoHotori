@@ -1,0 +1,3 @@
+# 外部のライブラリは直さないので、整形しない（FW-LIB-001）。ルートの .clang-format より、この設定が優先される
+DisableFormat: true
+SortIncludes: Never

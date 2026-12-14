@@ -1,0 +1,32 @@
+# エディタの共通設定
+# Visual Studio と Rider は標準で読む。VS Code は拡張機能 EditorConfig.EditorConfig が必要。
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# Markdown は行末の 2 スペース（改行）を消さない
+[*.md]
+trim_trailing_whitespace = false
+indent_size = 2
+
+[*.{json,jsonc,yml,yaml}]
+indent_size = 2
+
+# Visual Studio のプロジェクトファイルは VS に任せる（文字コードは変えない）
+[*.{sln,slnx,vcxproj,vcxitems,filters,props,targets}]
+charset = unset
+indent_size = 2
+end_of_line = crlf
+
+# Windows PowerShell 5.1 は BOM のない .ps1 を CP932 として読む
+[*.ps1]
+charset = utf-8-bom
+
+# cmd.exe は BOM を解釈できない。バッチは ASCII だけで書く
+[*.{bat,cmd}]
+charset = unset
