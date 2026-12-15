@@ -87,6 +87,10 @@ namespace Engine {
     /// @return filter が空なら全部 true
     [[nodiscard]] std::vector<bool> FilterProjectFileTree(const ProjectFileTree& tree, std::string_view filter);
 
+    /// @brief 木の中で、根からの相対パスが relativePath の項目の番号（英字の大文字と小文字、/ と \ は区別しない。無ければ無し。空のパスは根の 0 番）。
+    /// @note  エディターが作ったファイルを、プロジェクトの窓の木で選ぶ（作った物の名前の C2）。
+    [[nodiscard]] std::optional<std::size_t> FindProjectFileEntry(const ProjectFileTree& tree, const std::filesystem::path& relativePath);
+
     /// @brief 元（リポジトリ）の相対パスから、写し（実行ファイルの隣。ゲームが読む所）の相対パスを作る。
     /// @return .hlsl は同じ名前の .cso、.hlsli と .md は写さない種類（std::nullopt）、ほかは同じパス（ビルドの写しの決まり。Directory.Build.targets）
     [[nodiscard]] std::optional<std::filesystem::path> MapProjectSourceToCopy(const std::filesystem::path& relativePath);

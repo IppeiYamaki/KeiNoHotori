@@ -60,7 +60,7 @@ private:
     HeldItem m_item = HeldItem::Hand;
     bool m_isRingOpen = false;
     bool m_isFlashlightOn = false;
-    FlashlightValues m_flashlightValues = FlashlightPresets::kCurrent; ///< 懐中電灯の光の値（Setup で環境変数 G01_FLASHLIGHT から選ぶ。手の確かめの間だけ）
+    FlashlightValues m_flashlightValues = FlashlightPresets::kCurrent; ///< 懐中電灯の光の値（Setup で FlashlightPresets::kCurrent を入れる）
     std::wstring m_guide;
     Engine::GameObjectHandle m_ringBase;
     Engine::GameObjectHandle m_ringHighlight;

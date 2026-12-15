@@ -3,16 +3,21 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "Engine/Graphics/GraphicsDevice.h"
 #include "Engine/Graphics/Material.h"
 #include "Engine/Graphics/Mesh.h"
+#include "Engine/Graphics/MeshletResources.h"
 #include "Engine/Graphics/PipelineStateCache.h"
 #include "Engine/Graphics/RenderTarget.h"
 #include "Engine/Graphics/Shader.h"
 #include "Engine/Graphics/Texture.h"
 #include "Engine/Render/AutoInstancing.h"
 #include "Engine/Render/FrustumCulling.h"
+#include "Engine/Render/MeshletCullDebug.h"
+#include "Engine/Render/MeshShaderPath.h"
 #include "Engine/Render/RenderFrame.h"
 #include "Engine/Render/RenderSystem.h"
+#include "Engine/Utility/Assert.h"
 #include "Engine/Utility/Logger.h"
 #include "Engine/Utility/Math/ColorSpace.h"
 
@@ -25,6 +30,7 @@ namespace Engine {
             Finalize();
             return false;
         }
+        m_renderSystem = &renderSystem;
         m_pipelineStates = &renderSystem.GetPipelineStateCache();
         m_whiteTexture = &renderSystem.GetWhiteTexture();
         // よく使う PSO（PS を置かない深度だけの物と、切り抜きの物。スキンの版があれば、その 2 つも）を作っておく
@@ -56,6 +62,7 @@ namespace Engine {
     void ShadowItemDrawer::Finalize() {
         m_whiteTexture = nullptr;
         m_pipelineStates = nullptr;
+        m_renderSystem = nullptr;
         m_shader.reset();
     }
 
@@ -64,6 +71,10 @@ namespace Engine {
         UploadRing& ring = context.m_device.GetUploadRing();
         // スキンの要求の b4 とスロット 3 の覚えを消す（前のパスが別の物を置いているかもしれない）
         m_skinBindings.NewPass();
+#if ENGINE_DEBUG_TOOLS
+        // メッシュシェーダーの道の塊の数え札（メインの視点だけ。DOD-2 の ⑫b）
+        MeshletCullDebug::Scope meshletCullDebug(context);
+#endif
 
         PipelineStateKey key{};
         key.m_shader = m_shader.get();
@@ -107,10 +118,27 @@ namespace Engine {
             if (isSkinned && !m_shader->HasSkinnedVariant()) {
                 continue;
             }
+            // メッシュシェーダーの道（DOD-2 の ⑩b）: 組の塊の範囲と、AS のグループの数（1 つ = インスタンス 1 つの塊 32 個）
+            const bool isMeshShader = !isSkinned && CanDrawWithMeshShader(context, run);
+            MeshletRange meshletRange{};
+            std::uint32_t meshletGroupCount = 0;
+            if (isMeshShader) {
+                meshletRange = item.m_mesh->FindMeshletResources()->GetSubMeshRanges()[item.m_subMeshIndex];
+                meshletGroupCount = (meshletRange.m_count + kModelMeshletsPerAmplificationGroup - 1) / kModelMeshletsPerAmplificationGroup;
+                if (meshletRange.m_count == 0) {
+                    continue;
+                }
+                // 上限を超える組は描かない（起こらない大きさ。RenderItemDrawer と同じ）
+                if (!FitsDispatchMeshLimits(meshletGroupCount, static_cast<std::uint32_t>(run.size()))) {
+                    ENGINE_ASSERT(false, "the shadow mesh shader path got too many amplification groups.");
+                    continue;
+                }
+            }
             // 切り抜きの物だけ PS を置いて穴を開ける。ほかは PS を置かない PSO で深度だけ描く（PS が走らないので、早い深度のテストが効く）
             const bool isCutout = item.m_material->GetAlphaMode() == AlphaMode::Cutout;
             key.m_isPixelShaderOmitted = !isCutout;
             key.m_isSkinned = isSkinned;
+            key.m_isMeshShader = isMeshShader;
             ID3D12PipelineState* const pipelineState = m_pipelineStates->FindOrCreate(key);
             if (pipelineState == nullptr) {
                 continue; // 作れない鍵（Error は PipelineStateCache が鍵ごとに 1 回出す）
@@ -132,7 +160,8 @@ namespace Engine {
                 boundMaterial = item.m_material;
             }
             // 同じ Mesh の静的な物とスキンの物が続いても、スキンの要求ではスロット 2 を必ず置くように、(Mesh, スキンか) の組で見る（RenderItemDrawer と同じ）
-            if (item.m_mesh != boundMesh || isSkinned != isMeshBoundSkinned) {
+            // メッシュシェーダーの道は入力アセンブラーを使わない（頂点は MS が塊のバッファから読む）ので、Mesh を置かない
+            if (!isMeshShader && (item.m_mesh != boundMesh || isSkinned != isMeshBoundSkinned)) {
                 item.m_mesh->Bind(commandList);
                 if (isSkinned) {
                     SkinnedDrawBindings::BindSkinWeights(commandList, *item.m_mesh);
@@ -146,8 +175,29 @@ namespace Engine {
             }
             // 要求のサブメッシュの範囲だけを、枠ごとに、その枠の矩形と行列で描く（番号が範囲の中にあることは RenderQueue::Submit で確かめてある）
             const SubMesh& subMesh = item.m_mesh->GetSubMeshes()[item.m_subMeshIndex];
-            if (subMesh.m_indexCount == 0) {
+            if (!isMeshShader && subMesh.m_indexCount == 0) {
                 continue;
+            }
+            // メッシュシェーダーの道は、塊のバッファと範囲（b10）を組ごとに 1 回書いて置く（枠と範囲によらない。試しは枠の箱だけ）
+            if (isMeshShader) {
+                const MeshletResources& meshlets = *item.m_mesh->FindMeshletResources();
+                MeshletCB meshletConstants{};
+                meshletConstants.g_meshletVertexBufferIndex = meshlets.GetVertexBufferSrvIndex();
+                meshletConstants.g_meshletOutlineScaleIndex = meshlets.GetOutlineScaleSrvIndex();
+                meshletConstants.g_meshletOutlineNormalIndex = meshlets.GetOutlineNormalSrvIndex();
+                meshletConstants.g_meshletTableIndex = meshlets.GetTableSrvIndex();
+                meshletConstants.g_meshletVertexIndexOffset = meshlets.GetVertexIndexOffset();
+                meshletConstants.g_meshletTriangleOffset = meshlets.GetTriangleOffset();
+                meshletConstants.g_meshletFirst = meshletRange.m_first;
+                meshletConstants.g_meshletCount = meshletRange.m_count;
+                meshletConstants.g_meshletBoundsOffset = meshlets.GetBoundsOffset();
+                meshletConstants.g_meshletCullFlags = kMeshletCullFrustum;
+#if ENGINE_DEBUG_TOOLS
+                meshletConstants.g_meshletDebugOffset = meshletCullDebug.WriteBlock(MeshletCullSlot::Shadow);
+#endif
+                if (!m_meshletConstants.WriteAndBind(ring, commandList, kRootParameterMeshletCB, meshletConstants)) {
+                    return false;
+                }
             }
             for (std::uint32_t tile = 0; tile < tiles.m_tileCount; ++tile) {
                 if ((tileMask & (1u << tile)) == 0) {
@@ -172,11 +222,30 @@ namespace Engine {
                     if (!context.BindObject(run[first].m_objectIndex)) {
                         return false; // 物の表を書けなかったフレーム（リングが溢れた。Error は UploadRing が出す）。ここから後は描かない
                     }
-                    commandList->DrawIndexedInstanced(subMesh.m_indexCount, static_cast<std::uint32_t>(end - first), subMesh.m_startIndex, 0, 0);
+                    if (isMeshShader) {
+                        context.m_meshShaderCommandList->DispatchMesh(meshletGroupCount, static_cast<std::uint32_t>(end - first), 1);
+                    } else {
+                        commandList->DrawIndexedInstanced(subMesh.m_indexCount, static_cast<std::uint32_t>(end - first), subMesh.m_startIndex, 0, 0);
+                    }
                     first = end;
                 }
             }
         }
         return true;
+    }
+
+    bool ShadowItemDrawer::CanDrawWithMeshShader(const RenderContext& context, std::span<const RenderItem> run) const {
+        if (context.m_meshShaderCommandList == nullptr || m_renderSystem == nullptr ||
+            !IsMeshShaderPathActive(m_renderSystem->GetMeshShaderPathMode(), context.m_device.IsMeshShaderSupported())) {
+            return false;
+        }
+        if (!m_shader->HasMeshShaderVariant() || !m_shader->HasAmplificationShaderVariant()) {
+            return false;
+        }
+        const MeshletResources* const meshlets = run.front().m_mesh->FindMeshletResources();
+        if (meshlets == nullptr || !meshlets->IsCreated()) {
+            return false;
+        }
+        return std::ranges::all_of(run, IsMeshShaderPathItem);
     }
 } // namespace Engine

@@ -44,6 +44,14 @@ namespace Engine {
             return {};
         }
         std::vector<WaterSample> samples(static_cast<std::size_t>(desc.m_width) * desc.m_height);
+        // 水の無い点の高さは川床（9e2w の w1。WaterVS が乾いた隅をこの高さより上に置かないため。深さは 0 のまま）
+        for (std::uint32_t row = 0; row < desc.m_height; ++row) {
+            for (std::uint32_t column = 0; column < desc.m_width; ++column) {
+                const float x = desc.m_origin.x + static_cast<float>(column) * desc.m_cellSize;
+                const float z = desc.m_origin.z + static_cast<float>(row) * desc.m_cellSize;
+                samples[static_cast<std::size_t>(row) * desc.m_width + column].m_surfaceHeight = groundHeight(x, z);
+            }
+        }
         for (const RiverPath& river : rivers) {
             // 線に沿った点ごとの水平の距離（滝の前の泡を測る）
             const std::span<const RiverPathPoint> points = river.GetPoints();

@@ -1,7 +1,7 @@
 {
   "framework": "IppeiYamaki/DirectX12_Framework",
-  "commit": "87be9318d715bd88864ceb9acd2f91ca9d17c3c1",
-  "updated": "2026-12-09",
+  "commit": "476434bdba7b643af881f5d97569b24203300e9d",
+  "updated": "2026-12-12",
   "paths": [
     "Source/Engine",
     "Source/ThirdParty",

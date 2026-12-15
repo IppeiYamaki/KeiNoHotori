@@ -5,7 +5,7 @@
 //   g_custom[0]       線の向きの x と z、落ちる向きの x と z（どちらも水平で長さ 1）
 //   g_custom[1]       飛び出す速さ（m/秒）、滝つぼに着くまでの秒、滝つぼで広がった片側の幅（m）、落差（m）
 //   g_custom[2]       筋の模様の時間（秒）、筋の大きさの倍率、場面の色の写しの SRV の枡の番号（asuint）、場面の深度の SRV の枡の番号（asuint）
-//   g_custom[3]       使わない（0）
+//   g_custom[3]       x 覆いの濃さ（0〜1。1 で今の見た目）。yzw は使わない（0）
 // 道の式は C++ の EvaluateWaterfallPoint（Graphics/Water/WaterfallShape.h）と同じ。両方を同じコミットで直す。
 #ifndef ENGINE_WATERFALL_HLSLI
 #define ENGINE_WATERFALL_HLSLI
@@ -31,6 +31,7 @@ float GetWaterfallTime() { return g_custom[2].x; }
 float GetWaterfallStreakScale() { return g_custom[2].y; }
 uint GetWaterfallSceneColorIndex() { return asuint(g_custom[2].z); }
 uint GetWaterfallSceneDepthIndex() { return asuint(g_custom[2].w); }
+float GetWaterfallDensity() { return g_custom[3].x; }
 
 // 幕の上の点（across は −1〜1、fraction は落ちる時間の割合 0〜1）。C++ の EvaluateWaterfallPoint と同じ式
 float3 EvaluateWaterfallPoint(float across, float fraction)

@@ -530,8 +530,15 @@ namespace Engine {
         // LOD の段を選ぶ視点（メインの視点。MeshRenderer::Submit が、同じ物の LodGroup の段を、積むときに選ぶ。LodGroup だけを別に回すと、物ごとに散らばった
         // LodGroup・GameObject・Transform をもう一度読むことになり、2 万個で 3 ms 余り重かった。DOD-2a の ③）。品質の偏りは settings.json の graphics.lodBias
         // （EngineServices::GetQualitySettings。Debug の窓の「描画」のつまみで変わる）
-        m_lodSelectionView = LodSelectionView{ frame.m_mainView.m_hasCamera, frame.m_mainView.m_position, frame.m_mainView.m_projection.Get(1, 1),
-            GetServices().GetQualitySettings().m_lodBias };
+        bool isLodViewFrozen = false;
+#if ENGINE_DEBUG_TOOLS
+        // Debug の「LOD の視点を止める」の間は、前の視点を使い続ける（カメラがあった視点だけ。DOD-2 の ⑫b）
+        isLodViewFrozen = frame.m_isLodViewFrozen && m_lodSelectionView.m_hasCamera;
+#endif
+        if (!isLodViewFrozen) {
+            m_lodSelectionView = LodSelectionView{ frame.m_mainView.m_hasCamera, frame.m_mainView.m_position, frame.m_mainView.m_projection.Get(1, 1),
+                GetServices().GetQualitySettings().m_lodBias };
+        }
 
         // 描画の要求
         for (const Component* component : m_renderables.m_items) {

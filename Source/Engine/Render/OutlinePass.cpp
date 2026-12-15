@@ -15,6 +15,7 @@
 #include "Engine/Graphics/PipelineStateCache.h"
 #include "Engine/Graphics/Shader.h"
 #include "Engine/Graphics/UploadRing.h"
+#include "Engine/Render/MeshShaderPath.h"
 #include "Engine/Render/RenderFrame.h"
 #include "Engine/Render/RenderSystem.h"
 #include "Engine/Utility/Assert.h"
@@ -25,9 +26,6 @@ namespace Engine {
     namespace {
         /// @brief 倍率を持たない Mesh に置く 1.0 を切り出す境界（頂点バッファに 256 の境界は要らない。SkinnedDrawBindings の 0 の差分と同じ）。
         constexpr std::uint32_t kOutlineScaleOneAlignment = 16;
-
-        /// @brief DispatchMesh の 1 つの軸のグループの数の上限（D3D12 の決まり。サブメッシュのメッシュレットがこれより多ければ描かない。人の大きさのモデルでは起きない）。
-        constexpr std::uint32_t kMaxDispatchMeshGroups = 65535;
 
         /// @brief 倍率を持たない Mesh のスロット 1 に置く 1.0 を、このフレームのリングに 1 つ書く。
         /// @return GPU の番地。リングが溢れたら 0（Error は UploadRing が出す）

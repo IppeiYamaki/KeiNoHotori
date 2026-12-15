@@ -29,6 +29,16 @@ namespace Engine {
     /// @brief 値を出す「出す物」か（絵でない。ポストエフェクトを外す）。
     [[nodiscard]] constexpr bool IsPathTraceValueOutput(PathTraceOutput output) { return output != PathTraceOutput::Image && output != PathTraceOutput::LightingOnlyNoShadow; }
 
+    /// @brief パストレースの帯の「環境の引き方」（絵の経路が、空から作る環境の光をどう数えるか。PT4。計画の問 T32）。値は PathTrace.hlsli の PATH_TRACE_ENVIRONMENT_* と同じ。
+    /// @note  3 つとも期待値は同じで、ノイズだけが違う（済みの条件「次イベント推定だけ・BSDF だけ・MIS の 3 つの平均が許容差で一致する」の比べに使う）。
+    ///        環境の光が off（環境光の色の一様な空）のフレームは、どれでも BSDF のレイだけで数える（計画の問 T30）。
+    enum class PathTraceEnvironmentSampling : std::uint32_t {
+        Mis = 0,       ///< 環境の次イベント推定（累積和で向きを引き、影のレイ）と BSDF のレイを、2 乗の重みで混ぜる（既定）
+        NextEventOnly, ///< 環境の次イベント推定だけ（BSDF のレイが外れても環境を足さない）
+        BsdfOnly,      ///< BSDF のレイが外れたときだけ（PT3 と同じ）
+        Count,
+    };
+
     /// @brief パストレースの計算の定数（EngineAssets/Shaders/PathTrace.hlsli の PathTraceBuffer（b13）と同じ並び。PathTracePass の計算のルートシグネチャのルート CBV で、
     ///        PathTraceCS が読む。PT0〜）。描画の表（ShaderConstants.h の b0〜b10）とは別のルートシグネチャなので、ここに置く（R が触る ShaderConstants.h と分ける。計画の問 T8）。
     ///        どちらかを変えたら、同じコミットでもう一方も直す（DX11-CB-001）。
@@ -58,11 +68,16 @@ namespace Engine {
         std::uint32_t g_ptEnvironmentMapIndex = 0;  ///< 環境のキューブマップの SRV の枡の番号（強さが 0 のフレームは読まない）
         std::uint32_t g_ptWetnessTableOffset = 0;   ///< 幾何ごとの濡れの表（float4 × 幾何の数。濡れ・吸い込み・濡れの粗さ・くぼみの水）の、リングの頭からのバイトの位置（濡れの仕組みの wt5）
         std::uint32_t g_ptWetnessCount = 0;         ///< 幾何ごとの濡れの表の行の数（0 なら読まない。濡れの仕組みの wt5）
-        std::uint32_t g_ptPad2 = 0;
+        std::uint32_t g_ptEnvironmentTableIndex = 0; ///< 環境の累積和（PathTraceEnvironmentTableCS が書く float の並び）の SRV の枡の番号（PT4。計画の問 T29）
+        std::uint32_t g_ptEnvironmentSampling = 0;   ///< 環境の引き方（PathTraceEnvironmentSampling。PT4。計画の問 T32）
+        std::uint32_t g_ptLightAliasOffset = 0;      ///< 点とスポットの別名の表（PathTraceLightAlias の並び。光の表と同じ数）の、リングの頭からのバイトの位置（PT4。計画の問 T31）
+        std::uint32_t g_ptEnvironmentTableEnabled = 0; ///< 1 なら環境の累積和がある（環境の光が on で、表を作れた。0 なら環境は BSDF のレイだけ。PT4。計画の問 T30）
+        std::uint32_t g_ptPad3 = 0;
     };
-    static_assert(sizeof(PathTraceCB) == 256 && offsetof(PathTraceCB, g_ptWidth) == 128 && offsetof(PathTraceCB, g_ptSceneIndex) == 144 &&
+    static_assert(sizeof(PathTraceCB) == 272 && offsetof(PathTraceCB, g_ptWidth) == 128 && offsetof(PathTraceCB, g_ptSceneIndex) == 144 &&
             offsetof(PathTraceCB, g_ptOutput) == 160 && offsetof(PathTraceCB, g_ptBackground) == 176 && offsetof(PathTraceCB, g_ptSunToLight) == 192 &&
-            offsetof(PathTraceCB, g_ptSunIrradiance) == 208 && offsetof(PathTraceCB, g_ptAmbientColor) == 224 && offsetof(PathTraceCB, g_ptEnvironmentMapIndex) == 240,
+            offsetof(PathTraceCB, g_ptSunIrradiance) == 208 && offsetof(PathTraceCB, g_ptAmbientColor) == 224 && offsetof(PathTraceCB, g_ptEnvironmentMapIndex) == 240 &&
+            offsetof(PathTraceCB, g_ptEnvironmentSampling) == 256,
         "PathTrace.hlsli's PathTraceBuffer must be updated together.");
 
     /// @brief パストレースの平均を書く全画面の三角形の定数（PathTraceResolvePS.hlsl の PathTraceResolveBuffer（b6）と同じ並び。PT0）。

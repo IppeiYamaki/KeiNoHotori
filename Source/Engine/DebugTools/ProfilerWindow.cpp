@@ -2,6 +2,7 @@
 
 #if ENGINE_DEBUG_TOOLS
 
+#include <iterator>
 #include <string>
 
 #include "Engine/DebugTools/DebugImGuiSystem.h"
@@ -9,6 +10,7 @@
 #include "Engine/Platform/Input.h"
 #include "Engine/Render/FrameTimings.h"
 #include "Engine/Render/FrustumCulling.h"
+#include "Engine/Render/MeshletCullDebug.h"
 #include "Engine/Render/RenderSystem.h"
 #include "Engine/Utility/DebugLanguage.h"
 #include "ThirdParty/imgui/imgui.h"
@@ -27,6 +29,55 @@ namespace Engine {
             ImGui::Text("%.2f", stat.GetAverage());
             ImGui::TableNextColumn();
             ImGui::Text("%.2f", stat.GetMax());
+        }
+
+        /// @brief メッシュシェーダーの道の塊の数（GPU の数え札。メインの視点の 1 フレームの平均）と、カリングの視点を止める印・試しごとの切りの印（DOD-2 の ⑫b）。
+        void ShowMeshletCullStats(MeshletCullDebug& debug, DebugLanguage language) {
+            bool isFrozen = debug.IsViewFrozen();
+            if (ImGui::Checkbox(SelectDebugText(language, "カリングの視点を止める###Freeze culling view", "Freeze culling view"), &isFrozen)) {
+                debug.SetViewFrozen(isFrozen);
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+                ImGui::SetTooltip("%s", SelectDebugText(language,
+                                             "メインの視点の、CPU の視錐台とメッシュシェーダーの道の視錐台・錐の試しを、止めた時の視点で行う（カメラを外へ動かすと、捨てた物と塊が消えているのが見える）。"
+                                             "止めている間、メッシュシェーダーの道の遮蔽は試さない。LOD の選びは止めない",
+                                             "Run the main view's CPU frustum test and the mesh shader path's frustum and cone tests with the view at the moment of freezing "
+                                             "(move the camera out to see the culled objects and meshlets missing). Occlusion is not tested on the mesh shader path while frozen; "
+                                             "LOD selection is not frozen"));
+            }
+            bool isLodFrozen = debug.IsLodViewFrozen();
+            ImGui::SameLine();
+            if (ImGui::Checkbox(SelectDebugText(language, "LOD の視点を止める###Freeze LOD view", "Freeze LOD view"), &isLodFrozen)) {
+                debug.SetLodViewFrozen(isLodFrozen);
+            }
+            bool isFrustumTestEnabled = debug.IsFrustumTestEnabled();
+            if (ImGui::Checkbox(SelectDebugText(language, "塊の視錐台###Meshlet frustum test", "Meshlet frustum"), &isFrustumTestEnabled)) {
+                debug.SetFrustumTestEnabled(isFrustumTestEnabled);
+            }
+            bool isConeTestEnabled = debug.IsConeTestEnabled();
+            ImGui::SameLine();
+            if (ImGui::Checkbox(SelectDebugText(language, "塊の錐###Meshlet cone test", "Meshlet cone"), &isConeTestEnabled)) {
+                debug.SetConeTestEnabled(isConeTestEnabled);
+            }
+            bool isSpheresShown = debug.IsSelectedMeshletSpheresShown();
+            ImGui::SameLine();
+            if (ImGui::Checkbox(SelectDebugText(language, "選んだ物の塊の球###Selected meshlet spheres", "Selected meshlet spheres"), &isSpheresShown)) {
+                debug.SetSelectedMeshletSpheresShown(isSpheresShown);
+            }
+            const MeshletCullStats& stats = debug.GetStats();
+            if (!stats.m_isValid) {
+                ImGui::TextDisabled("%s", SelectDebugText(language, "GPU の塊: まだ数が無い（メッシュシェーダーの道で描くと出る）", "GPU meshlets: no counts yet (shown when drawing on the mesh shader path)"));
+                return;
+            }
+            const auto& early = stats.m_slots[static_cast<std::size_t>(MeshletCullSlot::OpaqueEarly)];
+            const auto& late = stats.m_slots[static_cast<std::size_t>(MeshletCullSlot::OpaqueLate)];
+            const auto& shadow = stats.m_slots[static_cast<std::size_t>(MeshletCullSlot::Shadow)];
+            ImGui::TextDisabled(SelectDebugText(language, "GPU の塊 1 段目: 試した %u、描いた %u、視錐台 %u、錐 %u、遮蔽 %u（1 フレームの平均。数十フレーム前）",
+                                    "GPU meshlets, phase 1: tested %u, drawn %u, frustum %u, cone %u, occluded %u (per-frame average, tens of frames ago)"),
+                early.m_tested, early.m_drawn, early.m_frustum, early.m_cone, early.m_occluded);
+            ImGui::TextDisabled(SelectDebugText(language, "GPU の塊 2 段目: 描いた %u、遮蔽 %u、1 段目で描いた %u。影: 試した %u、描いた %u",
+                                    "GPU meshlets, phase 2: drawn %u, occluded %u, drawn in phase 1 %u; shadows: tested %u, drawn %u"),
+                late.m_drawn, late.m_occluded, late.m_drawnEarlier, shadow.m_tested, shadow.m_drawn);
         }
     } // namespace
 
@@ -84,14 +135,22 @@ namespace Engine {
                 &isOcclusionCullingEnabled)) {
             renderSystem.SetOcclusionCullingEnabled(isOcclusionCullingEnabled);
         }
+        // メッシュシェーダーの道（DOD-2 の ⑩。auto は今は off と同じ。メッシュシェーダーの無い GPU ではどれでも頂点シェーダーの道。settings.json の graphics.meshShaderPath に残る）
+        int meshShaderPath = static_cast<int>(renderSystem.GetMeshShaderPathMode());
+        const char* const meshShaderPathNames[] = { "auto", "on", "off" };
+        if (ImGui::Combo(SelectDebugText(language, "メッシュシェーダーの道（塊を選んで描く）###Mesh shader path (cull meshlets)", "Mesh shader path (cull meshlets)"), &meshShaderPath, meshShaderPathNames,
+                static_cast<int>(std::size(meshShaderPathNames)))) {
+            renderSystem.SetMeshShaderPathMode(static_cast<MeshShaderPathMode>(meshShaderPath));
+        }
         const OcclusionStats& occlusion = renderSystem.GetOcclusionStats();
         ImGui::TextDisabled(SelectDebugText(language, "遮蔽の候補 %u、1 段目 %u、2 段目 %u、遮蔽で外した %u（メインの視点。数フレーム前）",
                                 "occlusion candidates %u, phase 1 %u, phase 2 %u, occluded %u (main view, a few frames ago)"),
             static_cast<unsigned int>(occlusion.m_candidateCount), static_cast<unsigned int>(occlusion.m_phase1Count), static_cast<unsigned int>(occlusion.m_phase2Count),
             static_cast<unsigned int>(occlusion.m_occludedCount));
         const FrustumCullingStats& culling = renderSystem.GetFrustumCullingStats();
-        ImGui::TextDisabled(SelectDebugText(language, "物 %u、視錐台で見える %u、影の段に入る %u（メインの視点）", "objects %u, visible %u, shadow casters %u (main view)"),
+        ImGui::TextDisabled(SelectDebugText(language, "CPU の視錐台: 物 %u、見える %u、影の段に入る %u（メインの視点）", "CPU frustum: objects %u, visible %u, shadow casters %u (main view)"),
             static_cast<unsigned int>(culling.m_objectCount), static_cast<unsigned int>(culling.m_visibleCount), static_cast<unsigned int>(culling.m_shadowCasterCount));
+        ShowMeshletCullStats(renderSystem.GetMeshletCullDebug(), language);
         const FrameTimings& timings = renderSystem.GetFrameTimings();
         ImGui::TextDisabled(SelectDebugText(language, "ms。平均と最大は直近 %u フレーム。CPU はこのフレーム、GPU は %u フレーム前の値",
                                 "ms; average and max over the last %u frames; CPU is this frame, GPU is %u frames ago"),

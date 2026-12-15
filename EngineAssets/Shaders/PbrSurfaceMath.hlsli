@@ -137,4 +137,14 @@ float3 ComputeFresnelPS(float3 f0, float viewDotHalf)
     return f0 + (1.0f - f0) * (oneMinusSq * oneMinusSq * oneMinus);
 }
 
+// 光 1 つの鏡面に掛ける Schlick のフレネル（斜めの上限を、粗い面ほど下げる。上限 = max(1 − 粗さ, f0)。環境の鏡面の ComputeEnvironmentReflectancePS と同じ抑え）。
+// 粗い面（草地など）が、光に向かって浅い角度で見たときに、鏡のように白く光らないようにする（2026-12-11）。粗さ 0 なら ComputeFresnelPS と同じ
+float3 ComputeRoughFresnelPS(float3 f0, float viewDotHalf, float roughness)
+{
+    const float oneMinus = 1.0f - viewDotHalf;
+    const float oneMinusSq = oneMinus * oneMinus;
+    const float3 grazing = max((1.0f - roughness).xxx, f0);
+    return f0 + (grazing - f0) * (oneMinusSq * oneMinusSq * oneMinus);
+}
+
 #endif // ENGINE_PBR_SURFACE_MATH_HLSLI

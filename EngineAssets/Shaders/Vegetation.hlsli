@@ -22,8 +22,16 @@ struct VegetationInstance
     uint Packed;      // 変種（下の 8 ビット）、色のゆらぎ、風の位相、印（各 8 ビット）
 };
 
-// 見える列の値のうち、インスタンスの番号のビット（C++ の kVegetationVisibleIndexMask）
+// 見える列の値のうち、インスタンスの番号のビット（C++ の kVegetationVisibleIndexMask。上の 8 ビットは、間引きの縮める量）
 static const uint VEGETATION_VISIBLE_INDEX_MASK = 0x00FFFFFF;
+
+// 見える列の値から、1 本を読み、間引きの縮める量（上の 8 ビット。0 = 縮めない）を大きさに掛ける（頂点シェーダーが使う）
+VegetationInstance LoadVegetationVisibleInstance(StructuredBuffer<VegetationInstance> instances, uint visibleEntry)
+{
+    VegetationInstance instance = instances[visibleEntry & VEGETATION_VISIBLE_INDEX_MASK];
+    instance.Scale *= 1.0f - (float)(visibleEntry >> 24) * (1.0f / 255.0f);
+    return instance;
+}
 // 引数 1 つの大きさと、その中の描く数の位置（バイト。C++ の sizeof(VegetationDrawArguments) と kVegetationDrawInstanceCountOffset）
 static const uint VEGETATION_DRAW_ARGUMENTS_BYTES = 20;
 static const uint VEGETATION_DRAW_INSTANCE_COUNT_OFFSET = 4;

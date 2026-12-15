@@ -35,6 +35,10 @@
     <CustomBuild Update="**\*MS.hlsl">
       <FrameworkShaderProfile>ms_6_6</FrameworkShaderProfile>
     </CustomBuild>
+    <!-- 増幅シェーダー（DOD-2 の ⑩。メッシュシェーダーの道の塊を選ぶ ModelAS など） -->
+    <CustomBuild Update="**\*AS.hlsl">
+      <FrameworkShaderProfile>as_6_6</FrameworkShaderProfile>
+    </CustomBuild>
     <CustomBuild Update="**\*Lib.hlsl">
       <FrameworkShaderProfile>lib_6_6</FrameworkShaderProfile>
     </CustomBuild>

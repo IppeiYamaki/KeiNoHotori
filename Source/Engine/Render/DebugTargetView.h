@@ -17,6 +17,7 @@ namespace Engine {
         DisplayColor,  ///< 見た目の色（そのまま。FXAA の中間の的）
         Depth,         ///< 透視の深度（近い面と遠い面から距離に直し、表示の距離で 0〜1 にした灰色。近いほど明るい。場面の深度）
         SingleChannel, ///< 1 つの値（R を灰色。AO の的、影の絵）
+        MotionVector,  ///< 2 つの値の向き（R と G に表示の露出を掛けて 0.5 を足した色。動かない画素は灰色。モーションベクトルの的。TAA の t1）
     };
 
     /// @brief 途中の的の、番号 5 に置く SRV の形（9e1c の c②。DebugTargetViewPS.hlsl の DEBUG_TARGET_SHAPE_* と同じ番号）。PS は番号 5 を、この形の型でだけ引く

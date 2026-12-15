@@ -49,6 +49,8 @@
     <ClInclude Include="Source\Engine\DebugTools\GpuMemoryDebugPanel.h" />
     <ClInclude Include="Source\Engine\DebugTools\RenderTargetDebugPanel.h" />
     <ClInclude Include="Source\Engine\DebugTools\CodeCommentDebugGui.h" />
+    <ClInclude Include="Source\Engine\DebugTools\ComponentCodeTemplate.h" />
+    <ClInclude Include="Source\Engine\DebugTools\ComponentFileCommands.h" />
     <ClInclude Include="Source\Engine\DebugTools\DebugLayouts.h" />
     <ClInclude Include="Source\Engine\DebugTools\DebugImGuiSystem.h" />
     <ClInclude Include="Source\Engine\DebugTools\EditorGrid.h" />
@@ -67,6 +69,8 @@
     <ClInclude Include="Source\Engine\DebugTools\ImGuiDebugGui.h" />
     <ClInclude Include="Source\Engine\DebugTools\ImGuiPass.h" />
     <ClInclude Include="Source\Engine\DebugTools\LogPanel.h" />
+    <ClInclude Include="Source\Engine\DebugTools\MaterialAssetInspect.h" />
+    <ClInclude Include="Source\Engine\DebugTools\MaterialEditRecorder.h" />
     <ClInclude Include="Source\Engine\DebugTools\PlayModeState.h" />
     <ClInclude Include="Source\Engine\DebugTools\ProjectFileTree.h" />
     <ClInclude Include="Source\Engine\DebugTools\ProjectPanel.h" />
@@ -123,8 +127,10 @@
     <ClInclude Include="Source\Engine\Graphics\MeshOptimizer.h" />
     <ClInclude Include="Source\Engine\Graphics\MeshSimplifier.h" />
     <ClInclude Include="Source\Engine\Render\HiZPass.h" />
+    <ClInclude Include="Source\Engine\Render\MeshletCullDebug.h" />
     <ClInclude Include="Source\Engine\Render\OcclusionCulling.h" />
     <ClInclude Include="Source\Engine\Render\OcclusionStats.h" />
+    <ClInclude Include="Source\Engine\Render\MeshShaderPath.h" />
     <ClInclude Include="Source\Engine\Render\OpaqueLatePass.h" />
     <ClInclude Include="Source\Engine\Graphics\Meshlets.h" />
     <ClInclude Include="Source\Engine\Graphics\MeshletResources.h" />
@@ -233,6 +239,8 @@
     <ClInclude Include="Source\Engine\Render\EditorLinePass.h" />
     <ClInclude Include="Source\Engine\Render\FrameTimings.h" />
     <ClInclude Include="Source\Engine\Render\FrustumCulling.h" />
+    <ClInclude Include="Source\Engine\Render\MotionVectorPass.h" />
+    <ClInclude Include="Source\Engine\Render\MotionVectors.h" />
     <ClInclude Include="Source\Engine\Render\IRenderPass.h" />
     <ClInclude Include="Source\Engine\Render\MaterialBindings.h" />
     <ClInclude Include="Source\Engine\Render\OpaquePass.h" />
@@ -242,6 +250,7 @@
     <ClInclude Include="Source\Engine\Render\PathTraceConstants.h" />
     <ClInclude Include="Source\Engine\Render\PathTracePass.h" />
     <ClInclude Include="Source\Engine\Render\PathTraceEnergyTable.h" />
+    <ClInclude Include="Source\Engine\Render\PathTraceLightSampling.h" />
     <ClInclude Include="Source\Engine\Render\PostEffectPass.h" />
     <ClInclude Include="Source\Engine\Render\LightClusterGrid.h" />
     <ClInclude Include="Source\Engine\Render\PunctualLightCulling.h" />
@@ -279,6 +288,7 @@
     <ClInclude Include="Source\Engine\Render\TransparentPass.h" />
     <ClInclude Include="Source\Engine\Graphics\FireVolume\FireVolumeBlackbody.h" />
     <ClInclude Include="Source\Engine\Graphics\FireVolume\FireVolumeLog.h" />
+    <ClInclude Include="Source\Engine\Graphics\FireVolume\FireVolumeBlueNoise.h" />
     <ClInclude Include="Source\Engine\Graphics\FireVolume\FireVolumeHeat.h" />
     <ClInclude Include="Source\Engine\Graphics\FireVolume\FireVolumeSettings.h" />
     <ClInclude Include="Source\Engine\Render\FireVolumeItem.h" />
@@ -458,6 +468,8 @@
     <ClCompile Include="Source\Engine\DebugTools\AssetDebugText.cpp" />
     <ClCompile Include="Source\Engine\DebugTools\RenderTargetDebugPanel.cpp" />
     <ClCompile Include="Source\Engine\DebugTools\CodeCommentDebugGui.cpp" />
+    <ClCompile Include="Source\Engine\DebugTools\ComponentCodeTemplate.cpp" />
+    <ClCompile Include="Source\Engine\DebugTools\ComponentFileCommands.cpp" />
     <ClCompile Include="Source\Engine\DebugTools\DebugLayouts.cpp" />
     <ClCompile Include="Source\Engine\DebugTools\DebugImGuiSystem.cpp" />
     <ClCompile Include="Source\Engine\DebugTools\EditorGrid.cpp" />
@@ -475,6 +487,8 @@
     <ClCompile Include="Source\Engine\DebugTools\ImGuiDebugGui.cpp" />
     <ClCompile Include="Source\Engine\DebugTools\ImGuiPass.cpp" />
     <ClCompile Include="Source\Engine\DebugTools\LogPanel.cpp" />
+    <ClCompile Include="Source\Engine\DebugTools\MaterialAssetInspect.cpp" />
+    <ClCompile Include="Source\Engine\DebugTools\MaterialEditRecorder.cpp" />
     <ClCompile Include="Source\Engine\DebugTools\PlayModeState.cpp" />
     <ClCompile Include="Source\Engine\DebugTools\ProjectFileTree.cpp" />
     <ClCompile Include="Source\Engine\DebugTools\ProjectPanel.cpp" />
@@ -598,12 +612,15 @@
     <ClCompile Include="Source\Engine\Render\EditorLinePass.cpp" />
     <ClCompile Include="Source\Engine\Render\FrameTimings.cpp" />
     <ClCompile Include="Source\Engine\Render\FrustumCulling.cpp" />
+    <ClCompile Include="Source\Engine\Render\MotionVectorPass.cpp" />
+    <ClCompile Include="Source\Engine\Render\MotionVectors.cpp" />
     <ClCompile Include="Source\Engine\Render\MaterialBindings.cpp" />
     <ClCompile Include="Source\Engine\Render\OpaquePass.cpp" />
     <ClCompile Include="Source\Engine\Render\OutlinePass.cpp" />
     <ClCompile Include="Source\Engine\Render\ParticlePass.cpp" />
     <ClCompile Include="Source\Engine\Render\PathTracePass.cpp" />
     <ClCompile Include="Source\Engine\Render\PathTraceEnergyTable.cpp" />
+    <ClCompile Include="Source\Engine\Render\PathTraceLightSampling.cpp" />
     <ClCompile Include="Source\Engine\Render\PostEffectPass.cpp" />
     <ClCompile Include="Source\Engine\Render\LightClusterGrid.cpp" />
     <ClCompile Include="Source\Engine\Render\PunctualLightCulling.cpp" />
@@ -633,6 +650,7 @@
     <ClCompile Include="Source\Engine\Render\TransparentPass.cpp" />
     <ClCompile Include="Source\Engine\Render\FireVolumePass.cpp" />
     <ClCompile Include="Source\Engine\Render\HiZPass.cpp" />
+    <ClCompile Include="Source\Engine\Render\MeshletCullDebug.cpp" />
     <ClCompile Include="Source\Engine\Render\OcclusionCulling.cpp" />
     <ClCompile Include="Source\Engine\Render\OpaqueLatePass.cpp" />
     <ClCompile Include="Source\Engine\Graphics\HiZOcclusion.cpp" />
@@ -878,6 +896,7 @@
     <CustomBuild Include="EngineAssets\Shaders\MToonPS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\MToonRtShadowPS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\PathTraceCS.hlsl" />
+    <CustomBuild Include="EngineAssets\Shaders\PathTraceEnvironmentTableCS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\PathTraceResolvePS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\ToonPS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\ToonRtShadowPS.hlsl" />
@@ -888,6 +907,10 @@
     <CustomBuild Include="EngineAssets\Shaders\OutlinePS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\LitSkinnedVS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\OutlineSkinnedVS.hlsl" />
+    <CustomBuild Include="EngineAssets\Shaders\ModelAS.hlsl" />
+    <CustomBuild Include="EngineAssets\Shaders\ModelMS.hlsl" />
+    <CustomBuild Include="EngineAssets\Shaders\ShadowAS.hlsl" />
+    <CustomBuild Include="EngineAssets\Shaders\ShadowMS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\OutlineMS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\OutlineSkinnedMS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\ParticlePS.hlsl" />
@@ -920,6 +943,9 @@
     <CustomBuild Include="EngineAssets\Shaders\EnvironmentHarmonicsCS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\AmbientOcclusionApplyPS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\MsaaResolvePS.hlsl" />
+    <CustomBuild Include="EngineAssets\Shaders\MotionVectorCameraPS.hlsl" />
+    <CustomBuild Include="EngineAssets\Shaders\MotionVectorObjectPS.hlsl" />
+    <CustomBuild Include="EngineAssets\Shaders\MotionVectorObjectVS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\MsaaDepthResolvePS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\SkyPS.hlsl" />
     <CustomBuild Include="EngineAssets\Shaders\SkyVolumetricPS.hlsl" />
@@ -988,6 +1014,8 @@
     <None Include="EngineAssets\Shaders\Highlight.hlsli" />
     <None Include="EngineAssets\Shaders\LightClusters.hlsli" />
     <None Include="EngineAssets\Shaders\PathTrace.hlsli" />
+    <None Include="EngineAssets\Shaders\PathTraceEnvironment.hlsli" />
+    <None Include="EngineAssets\Shaders\CubeMapFace.hlsli" />
     <None Include="EngineAssets\Shaders\PathTraceLighting.hlsli" />
     <None Include="EngineAssets\Shaders\PathTraceScene.hlsli" />
     <None Include="EngineAssets\Shaders\PbrSurfaceMath.hlsli" />
@@ -1008,6 +1036,7 @@
     <None Include="EngineAssets\Shaders\MaterialDebugView.hlsli" />
     <None Include="EngineAssets\Shaders\ShadowVertex.hlsli" />
     <None Include="EngineAssets\Shaders\FullScreen.hlsli" />
+    <None Include="EngineAssets\Shaders\MotionVector.hlsli" />
     <None Include="EngineAssets\Shaders\ToneMapping.hlsli" />
     <None Include="EngineAssets\Shaders\AutoExposure.hlsli" />
     <None Include="EngineAssets\Shaders\PostEffectExposure.hlsli" />
@@ -1028,6 +1057,7 @@
     <None Include="EngineAssets\Shaders\EnvironmentBuild.hlsli" />
     <None Include="EngineAssets\Shaders\ComputeCommon.hlsli" />
     <None Include="EngineAssets\Shaders\Meshlet.hlsli" />
+    <None Include="EngineAssets\Shaders\ModelMeshlet.hlsli" />
     <None Include="EngineAssets\Shaders\FireVolumeCommon.hlsli" />
     <None Include="EngineAssets\Shaders\FireVolumeRender.hlsli" />
     <None Include="EngineAssets\Shaders\Vegetation.hlsli" />

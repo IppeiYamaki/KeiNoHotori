@@ -44,12 +44,13 @@ namespace Engine {
         m_vertexShaderCode.assign(vertexShaderCode.begin(), vertexShaderCode.end());
         m_pixelShaderCode.assign(pixelShaderCode.begin(), pixelShaderCode.end());
         m_inputLayout.assign(inputLayout.begin(), inputLayout.end());
-        // スキンの版、レイの影の版、メッシュシェーダーの版は、前の中身に合わせた物なので手放す（持ち主が LoadSkinnedVariant などで足し直す。FW11 と同じ）
+        // スキンの版、レイの影の版、メッシュシェーダーの版、増幅シェーダーの版は、前の中身に合わせた物なので手放す（持ち主が LoadSkinnedVariant などで足し直す。FW11 と同じ）
         m_skinnedVertexShaderCode.clear();
         m_skinnedInputLayout.clear();
         m_rayTracedShadowPixelShaderCode.clear();
         m_meshShaderCode.clear();
         m_skinnedMeshShaderCode.clear();
+        m_amplificationShaderCode.clear();
         m_name = WideToUtf8(name);
         m_wideName = std::move(name);
         ++m_version;
@@ -156,7 +157,31 @@ namespace Engine {
         return true;
     }
 
+    bool Shader::LoadAmplificationShaderVariant(const std::filesystem::path& amplificationShaderPath) {
+        ENGINE_ASSERT(IsLoaded(), "Shader::LoadAmplificationShaderVariant needs Load first.");
+        m_amplificationShaderCode.clear();
+        const std::optional<std::string> amplificationShaderCode = TryReadFile(amplificationShaderPath);
+        if (!amplificationShaderCode) {
+            ENGINE_LOG_ERROR(std::format("failed: cannot read the amplification shader ({}).", PathToUtf8(amplificationShaderPath)));
+            return false;
+        }
+        return LoadAmplificationShaderVariantFromBytecode(AsBytes(*amplificationShaderCode));
+    }
+
+    bool Shader::LoadAmplificationShaderVariantFromBytecode(std::span<const std::byte> amplificationShaderCode) {
+        ENGINE_ASSERT(IsLoaded(), "Shader::LoadAmplificationShaderVariantFromBytecode needs Load first.");
+        m_amplificationShaderCode.clear();
+        if (amplificationShaderCode.empty()) {
+            ENGINE_LOG_ERROR(std::format("failed: the amplification shader bytecode is empty ({}).", m_name));
+            return false;
+        }
+        m_amplificationShaderCode.assign(amplificationShaderCode.begin(), amplificationShaderCode.end());
+        ++m_version;
+        return true;
+    }
+
     void Shader::Unload() {
+        m_amplificationShaderCode.clear();
         m_skinnedMeshShaderCode.clear();
         m_meshShaderCode.clear();
         m_rayTracedShadowPixelShaderCode.clear();

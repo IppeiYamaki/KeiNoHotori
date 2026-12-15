@@ -19,6 +19,8 @@ namespace Engine {
                 return DXGI_FORMAT_R8G8B8A8_UNORM;
             case RenderTargetColorFormat::Rgba16Float:
                 return DXGI_FORMAT_R16G16B16A16_FLOAT;
+            case RenderTargetColorFormat::Rg16Float:
+                return DXGI_FORMAT_R16G16_FLOAT;
             case RenderTargetColorFormat::R32Uint:
                 return DXGI_FORMAT_R32_UINT;
             case RenderTargetColorFormat::None:

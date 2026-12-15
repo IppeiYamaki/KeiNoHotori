@@ -159,7 +159,8 @@ bool ValleyWalkRules::CanStandAt(const WalkPosition& position, float footHeight)
     for (std::size_t i = 0; i < cell.m_corners.size(); ++i) {
         walkable += static_cast<float>(m_data->m_walkable[cell.m_corners[i]]) * cell.m_weights[i];
     }
-    if (walkable < 127.5f || SampleWaterDepth(position) > kMaxWadeDepth) {
+    // 渡る所の飛び石と倒木の橋の上なら、深い水と歩ける範囲の外の上でも立てる（R5）
+    if (!IsOnBridge(position, footHeight) && (walkable < 127.5f || SampleWaterDepth(position) > kMaxWadeDepth)) {
         return false;
     }
     return std::none_of(m_obstacles.begin(), m_obstacles.end(), [&position, footHeight](const WalkObstacle& obstacle) { return IsBlockedBy(obstacle, position, footHeight); });
@@ -185,9 +186,23 @@ float ValleyWalkRules::SampleSupportHeight(const WalkPosition& position, float f
     return support;
 }
 
+bool ValleyWalkRules::IsOnBridge(const WalkPosition& position, float footHeight) const {
+    return std::any_of(m_obstacles.begin(), m_obstacles.end(), [&position, footHeight](const WalkObstacle& obstacle) {
+        return obstacle.m_isBridge && footHeight >= obstacle.m_top - kStepUp &&
+            std::hypot(position.m_x - obstacle.m_x, position.m_z - obstacle.m_z) < obstacle.m_radius + kBodyRadius;
+    });
+}
+
 bool ValleyWalkRules::CanMove(const WalkPosition& from, const WalkPosition& to, float footHeight) const {
     if (!CanStandAt(to, footHeight)) {
         return false;
+    }
+    // 渡る所の上へは、地形（川底）の傾きで止めない。渡る所から降りる時は、行き先の地面が足の高さ + kStepUp より低ければ通す（R5）
+    if (IsOnBridge(to, footHeight)) {
+        return true;
+    }
+    if (IsOnBridge(from, footHeight)) {
+        return SampleHeight(to) <= footHeight + kStepUp;
     }
     const float run = std::hypot(to.m_x - from.m_x, to.m_z - from.m_z);
     if (run <= 0.0f) {
@@ -197,7 +212,10 @@ bool ValleyWalkRules::CanMove(const WalkPosition& from, const WalkPosition& to, 
     return std::abs(SlopeDegrees(SampleHeight(to) - SampleHeight(from), run)) <= kMaxSlopeDegrees;
 }
 
-float ValleyWalkRules::ComputeSpeedScale(const WalkPosition& from, const WalkPosition& to) const {
+float ValleyWalkRules::ComputeSpeedScale(const WalkPosition& from, const WalkPosition& to, float footHeight) const {
+    if (IsOnBridge(from, footHeight)) {
+        return 1.0f; // 渡る所の上は、川底の傾きと水で遅くしない（R5）
+    }
     const float run = std::hypot(to.m_x - from.m_x, to.m_z - from.m_z);
     float scale = 1.0f;
     if (run > 0.0f) {
@@ -288,7 +306,7 @@ WalkPosition ValleyWalkRules::Step(const WalkPosition& position, float direction
     const float dx = directionX / limit * distance;
     const float dz = directionZ / limit * distance;
     const WalkPosition probe{ position.m_x + dx, position.m_z + dz };
-    const float scale = ComputeSpeedScale(position, probe);
+    const float scale = ComputeSpeedScale(position, probe, footHeight);
     const float stepX = dx * scale;
     const float stepZ = dz * scale;
 

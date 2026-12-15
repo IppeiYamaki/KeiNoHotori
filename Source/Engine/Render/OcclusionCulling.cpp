@@ -16,6 +16,7 @@
 #include "Engine/Graphics/UploadRing.h"
 #include "Engine/Render/FrustumCulling.h"
 #include "Engine/Render/HiZPass.h"
+#include "Engine/Render/MeshletCullDebug.h"
 #include "Engine/Render/RenderContext.h"
 #include "Engine/Render/RenderItemDrawer.h"
 #include "Engine/Render/RenderSystem.h"
@@ -220,7 +221,17 @@ namespace Engine {
         view->m_groups.clear();
         view->m_candidates.clear();
         view->m_isUploaded = false;
+        view->m_meshShaderHistory.reset();
+        view->m_meshShaderEarlyOffset.reset();
+        view->m_meshShaderRuns.clear();
+        view->m_hasMeshShaderRuns = false;
         view->m_isActive = m_device != nullptr && m_renderSystem->IsOcclusionCullingEnabled();
+#if ENGINE_DEBUG_TOOLS
+        // カリングの視点を止めている間は、遮蔽で試さない（山は今のカメラの深度なので、止めた視点と合わない。DOD-2 の ⑫b。頂点シェーダーの道も MS の道も全部描く）
+        if (context.m_viewFrame.m_meshletCullDebug != nullptr && context.m_viewFrame.m_meshletCullDebug->GetFrozenViewProjection()) {
+            view->m_isActive = false;
+        }
+#endif
         if (!view->m_isActive) {
             view->m_hasFrame = false; // 入れ直したときは履歴を使わない
             return;
@@ -244,6 +255,12 @@ namespace Engine {
             isValid = moved.Length() <= kOcclusionCameraJumpDistance && cosine >= kOcclusionCameraJumpCosine;
         }
         view->m_isHistoryValid = isValid;
+        // MS の道の遮蔽（DOD-2 の ⑪）: 履歴が使える視点だけ、最後に作った山（このフレームの HiZPass の前なので、前のフレームまでの山）で 1 段目を試す
+        if (isValid && m_hiZPass != nullptr) {
+            if (const HiZFrame* const latest = m_hiZPass->FindLatestFrame(context); latest != nullptr) {
+                view->m_meshShaderHistory = *latest;
+            }
+        }
         view->m_lastView = renderView.m_view;
         view->m_lastWidth = context.m_outputWidth;
         view->m_lastHeight = context.m_outputHeight;
@@ -303,7 +320,84 @@ namespace Engine {
 
     bool OcclusionCulling::HasCandidates(const RenderContext& context) const {
         const ViewState* const view = FindView(context);
-        return view != nullptr && view->m_isActive && !view->m_groups.empty();
+        return view != nullptr && view->m_isActive && (!view->m_groups.empty() || view->m_hasMeshShaderRuns);
+    }
+
+    HiZTestParamsGpu MakeHiZTestParamsGpu(const HiZTestParams* params) {
+        HiZTestParamsGpu gpu;
+        if (params == nullptr) {
+            return gpu; // 段の数 0（試さない）
+        }
+        gpu.m_view = params->m_view;
+        gpu.m_projection = { params->m_projectionScaleX, params->m_projectionScaleY, params->m_depthScale, params->m_depthOffset };
+        gpu.m_screenWidth = static_cast<float>(params->m_screenWidth);
+        gpu.m_screenHeight = static_cast<float>(params->m_screenHeight);
+        gpu.m_nearZ = params->m_nearZ;
+        gpu.m_mipCount = params->m_mipCount;
+        return gpu;
+    }
+
+    std::optional<std::uint32_t> OcclusionCulling::AddMeshShaderRun(RenderContext& context, std::span<const RenderItem> run) {
+        ViewState* const view = FindView(context);
+        if (view == nullptr || !view->m_isActive || run.empty()) {
+            return std::nullopt;
+        }
+        view->m_hasMeshShaderRuns = true; // 試さない組でも、次のフレームのために山を作る
+        if (!view->m_meshShaderHistory) {
+            return std::nullopt; // 前のフレームの山が無いか、履歴が使えない（全部描き、2 段目は何も起こさない）
+        }
+        if (!view->m_meshShaderEarlyOffset) {
+            const HiZFrame& previous = *view->m_meshShaderHistory;
+            // 山を AS が読む状態にする（途中の的の窓が、前のフレームの終わりに別の状態へ移していることがある）
+            if (previous.m_pyramid != nullptr) {
+                context.m_stateTracker.Transition(*previous.m_pyramid, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                context.m_stateTracker.Flush(context.m_commandList);
+            }
+            MeshletOcclusionGpu data;
+            data.m_phase = kMeshletOcclusionPhaseEarly;
+            data.m_previousPyramid = previous.m_srvIndex;
+            data.m_previous = MakeHiZTestParamsGpu(&previous.m_params);
+            const std::optional<UploadAllocation> allocation = context.m_device.GetUploadRing().TryAllocate(sizeof(MeshletOcclusionGpu), 16);
+            if (!allocation) {
+                view->m_meshShaderHistory.reset(); // リングが溢れた（Error は UploadRing が出す）。このフレームは試さない
+                return std::nullopt;
+            }
+            std::memcpy(allocation->m_cpu, &data, sizeof(data));
+            view->m_meshShaderEarlyOffset = static_cast<std::uint32_t>(allocation->m_offset);
+        }
+        view->m_meshShaderRuns.push_back(run);
+        return view->m_meshShaderEarlyOffset;
+    }
+
+    void OcclusionCulling::RecordMeshShaderLate(RenderContext& context, RenderItemDrawer& drawer, ViewState& view, const HiZFrame* hiZ) {
+        if (view.m_meshShaderRuns.empty() || !view.m_meshShaderHistory) {
+            return;
+        }
+        const HiZFrame& previous = *view.m_meshShaderHistory;
+        ResourceStateTracker& tracker = context.m_stateTracker;
+        if (previous.m_pyramid != nullptr) {
+            tracker.Transition(*previous.m_pyramid, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        }
+        if (hiZ != nullptr && hiZ->m_pyramid != nullptr) {
+            tracker.Transition(*hiZ->m_pyramid, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        }
+        tracker.Flush(context.m_commandList);
+        // 1 段目と同じ前のフレームの山で試し直し、隠れていた塊だけを今の山で試す（今の山が無ければ、隠れていた塊を全部描く）
+        MeshletOcclusionGpu data;
+        data.m_phase = kMeshletOcclusionPhaseLate;
+        data.m_previousPyramid = previous.m_srvIndex;
+        data.m_previous = MakeHiZTestParamsGpu(&previous.m_params);
+        if (hiZ != nullptr) {
+            data.m_currentPyramid = hiZ->m_srvIndex;
+            data.m_current = MakeHiZTestParamsGpu(&hiZ->m_params);
+        }
+        const std::optional<UploadAllocation> allocation = context.m_device.GetUploadRing().TryAllocate(sizeof(MeshletOcclusionGpu), 16);
+        if (!allocation) {
+            return; // リングが溢れた（Error は UploadRing が出す）
+        }
+        std::memcpy(allocation->m_cpu, &data, sizeof(data));
+        drawer.DrawMeshShaderRuns(context, view.m_meshShaderRuns, DepthStencilStateType::ReadWrite, BlendStateType::Opaque, static_cast<std::uint32_t>(allocation->m_offset));
+        view.m_meshShaderRuns.clear();
     }
 
     void OcclusionCulling::EnsureBuffers(std::uint32_t candidateCount, std::uint32_t groupCount) {
@@ -369,7 +463,11 @@ namespace Engine {
 
     void OcclusionCulling::RecordPhase2(RenderContext& context, RenderItemDrawer& drawer, const HiZFrame* hiZ) {
         ViewState* const view = FindView(context);
-        if (view == nullptr || !view->m_isActive || !view->m_isUploaded) {
+        if (view == nullptr || !view->m_isActive) {
+            return;
+        }
+        RecordMeshShaderLate(context, drawer, *view, hiZ);
+        if (!view->m_isUploaded) {
             return;
         }
         RecordPhase(context, drawer, *view, 1, hiZ);

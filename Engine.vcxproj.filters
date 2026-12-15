@@ -399,10 +399,19 @@
     <ClCompile Include="Source\Engine\Render\FrustumCulling.cpp">
       <Filter>Source\Engine\Render</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Render\MotionVectorPass.cpp">
+      <Filter>Source\Engine\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Render\MotionVectors.cpp">
+      <Filter>Source\Engine\Render</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Render\PathTracePass.cpp">
       <Filter>Source\Engine\Render</Filter>
     </ClCompile>
     <ClCompile Include="Source\Engine\Render\PathTraceEnergyTable.cpp">
+      <Filter>Source\Engine\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Render\PathTraceLightSampling.cpp">
       <Filter>Source\Engine\Render</Filter>
     </ClCompile>
     <ClCompile Include="Source\Engine\Render\TransparentPass.cpp">
@@ -712,6 +721,12 @@
       <Filter>Source\Engine\DebugTools</Filter>
     </ClCompile>
     <ClCompile Include="Source\Engine\DebugTools\CodeCommentDebugGui.cpp">
+      <Filter>Source\Engine\DebugTools</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\DebugTools\ComponentCodeTemplate.cpp">
+      <Filter>Source\Engine\DebugTools</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\DebugTools\ComponentFileCommands.cpp">
       <Filter>Source\Engine\DebugTools</Filter>
     </ClCompile>
     <ClCompile Include="Source\Engine\DebugTools\DebugLayouts.cpp">
@@ -1377,6 +1392,9 @@
     <ClCompile Include="Source\Engine\Render\HiZPass.cpp">
       <Filter>Source\Engine\Render</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Render\MeshletCullDebug.cpp">
+      <Filter>Source\Engine\Render</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Render\OcclusionCulling.cpp">
       <Filter>Source\Engine\Render</Filter>
     </ClCompile>
@@ -1420,6 +1438,12 @@
       <Filter>Source\Engine\Render</Filter>
     </ClCompile>
     <ClCompile Include="Source\Engine\DebugTools\SceneViewClick.cpp">
+      <Filter>Source\Engine\DebugTools</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\DebugTools\MaterialAssetInspect.cpp">
+      <Filter>Source\Engine\DebugTools</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\DebugTools\MaterialEditRecorder.cpp">
       <Filter>Source\Engine\DebugTools</Filter>
     </ClCompile>
     <ClCompile Include="Source\Engine\Render\EditorPickItemDrawer.cpp">
@@ -1587,6 +1611,12 @@
       <Filter>Source\Engine\DebugTools</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\DebugTools\CodeCommentDebugGui.h">
+      <Filter>Source\Engine\DebugTools</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\DebugTools\ComponentCodeTemplate.h">
+      <Filter>Source\Engine\DebugTools</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\DebugTools\ComponentFileCommands.h">
       <Filter>Source\Engine\DebugTools</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\DebugTools\DebugLayouts.h">
@@ -1778,10 +1808,16 @@
     <ClInclude Include="Source\Engine\Render\HiZPass.h">
       <Filter>Source\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\Render\MeshletCullDebug.h">
+      <Filter>Source\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Render\OcclusionCulling.h">
       <Filter>Source\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Render\OcclusionStats.h">
+      <Filter>Source\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Render\MeshShaderPath.h">
       <Filter>Source\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Render\OpaqueLatePass.h">
@@ -1985,6 +2021,12 @@
     <ClInclude Include="Source\Engine\Render\FrustumCulling.h">
       <Filter>Source\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\Render\MotionVectorPass.h">
+      <Filter>Source\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Render\MotionVectors.h">
+      <Filter>Source\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Render\PathTraceConstants.h">
       <Filter>Source\Engine\Render</Filter>
     </ClInclude>
@@ -1992,6 +2034,9 @@
       <Filter>Source\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Render\PathTraceEnergyTable.h">
+      <Filter>Source\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Render\PathTraceLightSampling.h">
       <Filter>Source\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Render\TransparentPass.h">
@@ -2534,6 +2579,9 @@
     <ClInclude Include="Source\Engine\Graphics\FireVolume\FireVolumeLog.h">
       <Filter>Source\Engine\Graphics\FireVolume</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\Graphics\FireVolume\FireVolumeBlueNoise.h">
+      <Filter>Source\Engine\Graphics\FireVolume</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Graphics\FireVolume\FireVolumeHeat.h">
       <Filter>Source\Engine\Graphics\FireVolume</Filter>
     </ClInclude>
@@ -2609,6 +2657,12 @@
     <ClInclude Include="Source\Engine\DebugTools\SceneViewClick.h">
       <Filter>Source\Engine\DebugTools</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\DebugTools\MaterialAssetInspect.h">
+      <Filter>Source\Engine\DebugTools</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\DebugTools\MaterialEditRecorder.h">
+      <Filter>Source\Engine\DebugTools</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Render\EditorPickItemDrawer.h">
       <Filter>Source\Engine\Render</Filter>
     </ClInclude>
@@ -2654,6 +2708,9 @@
       <Filter>EngineAssets\Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="EngineAssets\Shaders\PathTraceCS.hlsl">
+      <Filter>EngineAssets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="EngineAssets\Shaders\PathTraceEnvironmentTableCS.hlsl">
       <Filter>EngineAssets\Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="EngineAssets\Shaders\PathTraceResolvePS.hlsl">
@@ -2785,10 +2842,31 @@
     <CustomBuild Include="EngineAssets\Shaders\AmbientOcclusionApplyPS.hlsl">
       <Filter>EngineAssets\Shaders</Filter>
     </CustomBuild>
+    <CustomBuild Include="EngineAssets\Shaders\MotionVectorCameraPS.hlsl">
+      <Filter>EngineAssets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="EngineAssets\Shaders\MotionVectorObjectPS.hlsl">
+      <Filter>EngineAssets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="EngineAssets\Shaders\MotionVectorObjectVS.hlsl">
+      <Filter>EngineAssets\Shaders</Filter>
+    </CustomBuild>
     <CustomBuild Include="EngineAssets\Shaders\MsaaResolvePS.hlsl">
       <Filter>EngineAssets\Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="EngineAssets\Shaders\MsaaDepthResolvePS.hlsl">
+      <Filter>EngineAssets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="EngineAssets\Shaders\ModelAS.hlsl">
+      <Filter>EngineAssets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="EngineAssets\Shaders\ModelMS.hlsl">
+      <Filter>EngineAssets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="EngineAssets\Shaders\ShadowAS.hlsl">
+      <Filter>EngineAssets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="EngineAssets\Shaders\ShadowMS.hlsl">
       <Filter>EngineAssets\Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="EngineAssets\Shaders\OutlineMS.hlsl">
@@ -2970,6 +3048,12 @@
     <None Include="EngineAssets\Shaders\PathTrace.hlsli">
       <Filter>EngineAssets\Shaders</Filter>
     </None>
+    <None Include="EngineAssets\Shaders\PathTraceEnvironment.hlsli">
+      <Filter>EngineAssets\Shaders</Filter>
+    </None>
+    <None Include="EngineAssets\Shaders\CubeMapFace.hlsli">
+      <Filter>EngineAssets\Shaders</Filter>
+    </None>
     <None Include="EngineAssets\Shaders\PathTraceLighting.hlsli">
       <Filter>EngineAssets\Shaders</Filter>
     </None>
@@ -3025,6 +3109,9 @@
       <Filter>EngineAssets\Shaders</Filter>
     </None>
     <None Include="EngineAssets\Shaders\ShadowVertex.hlsli">
+      <Filter>EngineAssets\Shaders</Filter>
+    </None>
+    <None Include="EngineAssets\Shaders\MotionVector.hlsli">
       <Filter>EngineAssets\Shaders</Filter>
     </None>
     <None Include="EngineAssets\Shaders\FullScreen.hlsli">
@@ -3088,6 +3175,9 @@
       <Filter>EngineAssets\Shaders</Filter>
     </None>
     <None Include="EngineAssets\Shaders\Meshlet.hlsli">
+      <Filter>EngineAssets\Shaders</Filter>
+    </None>
+    <None Include="EngineAssets\Shaders\ModelMeshlet.hlsli">
       <Filter>EngineAssets\Shaders</Filter>
     </None>
     <None Include="EngineAssets\Shaders\FireVolumeRender.hlsli">

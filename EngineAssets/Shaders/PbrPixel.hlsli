@@ -43,7 +43,7 @@ struct PS_IN
     float2 TexCoord : TEXCOORD0;
     float3 WorldPosition : TEXCOORD1;
     nointerpolation uint ObjectInstance : OBJECT_INSTANCE; // 物の番号に足すインスタンスの番号（入口が、物の表を読む前に g_objectInstance に入れる。DOD-2a の ②）
-    nointerpolation uint DebugLodKey : DEBUG_LOD_KEY; // 「色分け: LOD の段」の番号（0xFF は物の表の番号。草木だけが入れる。入口が g_debugLodKey に入れる。9e2n）
+    nointerpolation uint DebugLodKey : DEBUG_LOD_KEY; // 下の 8 ビットは「色分け: LOD の段」の番号（0xFF は物の表の番号。草木だけが入れる。9e2n）、上の 24 ビットは「塊」の番号 + 1（ModelMS だけ。⑫a）
     float VertexWater : WETNESS0;                          // 頂点の水（0〜1。頂点のシェーダーが、物の表の頂点の水のバッファから読む。無い物は 0。濡れの仕組みの wt2）
     float3 FlowDown : WETNESS1;                            // 流れの下の向き（休みの姿勢のモデルの空間。長さは面に沿う割合。筋と水滴の模様。wt3）
     float3 RestPosition : WETNESS2;                        // 休みの姿勢のモデルの空間の位置 × 物の大きさ（m。筋と水滴の模様。wt3）
@@ -83,7 +83,7 @@ float3 ShadePbrLightPS(float3 diffuseColor, float3 f0, float alpha, float3 norma
         const float normalDotView = max(dot(normal, toEye), PBR_MIN_NORMAL_DOT_VIEW);
         const float normalDotHalf = saturate(dot(normal, halfVector));
         const float viewDotHalf = saturate(dot(toEye, halfVector));
-        const float3 fresnel = ComputeFresnelPS(f0, viewDotHalf);
+        const float3 fresnel = ComputeRoughFresnelPS(f0, viewDotHalf, sqrt(alpha)); // 斜めの上限を粗さで下げる（環境の鏡面と同じ抑え）
         const float3 specular = fresnel * (ComputeGgxDistributionPS(normalDotHalf, alpha) * ComputeSmithVisibilityPS(normalDotLight, normalDotView, alpha) * PBR_PI);
         result = (diffuseColor + specular) * lightColor * normalDotLight;
     }
@@ -337,7 +337,8 @@ float4 main(PS_IN In) : SV_TARGET
 {
     // まとめた描画のインスタンスの番号（影を受ける印と色分けの番号を、自分の物の表から読む。DOD-2a の ②）
     g_objectInstance = In.ObjectInstance;
-    g_debugLodKey = In.DebugLodKey; // 草木の 1 本ごとの LOD の段（「色分け: LOD の段」。9e2n）
+    g_debugMeshletKey = In.DebugLodKey >> MATERIAL_DEBUG_MESHLET_KEY_SHIFT; // 「塊」の色分けの番号（上の 24 ビット。DOD-2 の ⑫a）
+    g_debugLodKey = In.DebugLodKey & 0xFFu; // 草木の 1 本ごとの LOD の段（下の 8 ビット。「色分け: LOD の段」。9e2n）
     // LOD の段の替わり目は、2 つの段を画素ごとに分けて描く（物の表の値。帯の外は何もしない。DOD-2a の ④）
     ApplyLodDitherPS(In.Position.xy);
     // テクスチャの色（色の絵なので、読むと線形の値）に基本色を掛ける（テクスチャの無い Material には、RenderItemDrawer が RenderSystem の 1×1 の白を置く）

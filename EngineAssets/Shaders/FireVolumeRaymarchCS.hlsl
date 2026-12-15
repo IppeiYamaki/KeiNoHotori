@@ -1,7 +1,8 @@
 // 体積の火: 半分の解像度の画素ごとに、火の箱の中を決めた歩数で、手前から奥へ歩く。温度から光る色と、煙が受ける光を、手前の煙の透過を掛けて足し、
 // 煙の場で透過を減らす（火の F4 の H6）。場面の物の手前で止める（2 × 2 の全解像度の画素の、いちばん近い距離まで）。
 // 出す色は rgb が足す光、a が後ろの透過。距離は別の 1 枚に書く（戻す PS が画素の距離と比べる）。
-// 歩きの始めを、画素ごとに決まった乱れでずらす（縞を消す。毎フレーム同じなので、止めた絵がぶれない。E5）。
+// 歩きの始めを、画素ごとに決まった乱れでずらす（縞を消す。毎フレーム同じなので、止めた絵がぶれない。E5）。乱れは青いノイズの表か、画素の位置の式
+// （g_fireBlueNoise。2026-12-10）。刻みの間は、前の刻みの場と今の場を混ぜて読む（g_fireBlendScalars）。
 #include "FireVolumeRender.hlsli"
 
 // 画素の位置から 0〜1 の揺らぎ（FullScreen.hlsli の InterleavedGradientNoisePS と同じ式。時間では揺らさない）
@@ -27,6 +28,7 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     Texture2D<float> distances = ResourceDescriptorHeap[GetComputeIndex(FIRE_RENDER_SLOT_DISTANCE)];
     Texture3D<float4> scalars = ResourceDescriptorHeap[GetComputeIndex(FIRE_RENDER_SLOT_SCALARS)];
+    Texture3D<float4> previousScalars = ResourceDescriptorHeap[GetComputeIndex(FIRE_RENDER_SLOT_PREVIOUS_SCALARS)];
     RWTexture2D<float4> output = ResourceDescriptorHeap[GetComputeIndex(FIRE_RENDER_SLOT_OUTPUT)];
     RWTexture2D<float> halfDistance = ResourceDescriptorHeap[GetComputeIndex(FIRE_RENDER_SLOT_HALF_DISTANCE)];
 
@@ -58,7 +60,12 @@ void main(uint3 id : SV_DispatchThreadID)
 
     // 箱を通り抜ける長さを歩数で割った幅で歩く（場面の物で切っても、歩く幅は同じ）
     const float stepLength = max(tFar - tNear, 1.0e-4f) / (float)g_fireMarchSteps;
-    const float jitter = InterleavedGradientNoiseFire(float2(id.xy));
+    float jitter = InterleavedGradientNoiseFire(float2(id.xy));
+    if (g_fireBlueNoise != 0)
+    {
+        StructuredBuffer<float> blueNoise = ResourceDescriptorHeap[GetComputeIndex(FIRE_RENDER_SLOT_BLUE_NOISE)];
+        jitter = blueNoise[(id.x % FIRE_BLUE_NOISE_SIZE) + (id.y % FIRE_BLUE_NOISE_SIZE) * FIRE_BLUE_NOISE_SIZE];
+    }
     const float temperatureRange = g_fireTemperatureMax - g_fireTemperatureMin;
     float3 color = float3(0.0f, 0.0f, 0.0f);
     float transmittance = 1.0f;
@@ -70,7 +77,12 @@ void main(uint3 id : SV_DispatchThreadID)
             break;
         }
         const float3 uvw = (g_fireCameraPosition + direction * t - g_fireBoxMin) / g_fireBoxSize;
-        const float3 state = scalars.SampleLevel(g_fireRenderLinearClamp, uvw, 0.0f).xyz;
+        float3 state = scalars.SampleLevel(g_fireRenderLinearClamp, uvw, 0.0f).xyz;
+        if (g_fireBlendScalars != 0)
+        {
+            // 刻みの間: 前の刻みの場から今の場へ、進みの割合で混ぜる（計算を 30 回/秒にしても、動きがかくつかないように）
+            state = lerp(previousScalars.SampleLevel(g_fireRenderLinearClamp, uvw, 0.0f).xyz, state, g_fireStepBlend);
+        }
         const float temperature = state.x;
         const float heat = saturate((temperature - g_fireTemperatureMin) / temperatureRange);
         // 箱の面の 3 マスの内側で薄くする（箱の面で炎がまっすぐ切れて見えないように）

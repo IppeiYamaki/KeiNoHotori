@@ -1,5 +1,8 @@
 // パストレース（Debug の「表示」の描き方。PT2〜）の直接光: 太陽（平行光源）と、光の表の全部の点とスポット（視点で絞らない。PathTracePass が作る）を回し、
-// 光ごとに BSDF を評価して、影のレイ 1 本で遮りを見る（次イベント推定の、全部の光を回す簡単な形。光が多いときの選び方は PT4）。PathTraceCS.hlsl だけが include する。
+// 光ごとに BSDF を評価して、影のレイ 1 本で遮りを見る（次イベント推定の、全部の光を回す簡単な形。「光だけ（影なし）」の出す物が使う）。PathTraceCS.hlsl だけが include する。
+// - 絵の経路の点とスポット（PT4。計画の問 T31）: 全部を回さず、別名の表（PathTracePass が作る。光の力の見積もりの比）から候補を
+//   PATH_TRACE_LIGHT_CANDIDATE_COUNT 個引き、この点での寄与の見積もり（影なしの BSDF × 光の輝度）の比で 1 つに絞って、影のレイを 1 本飛ばす
+//   （候補から選び直す重点（RIS）。重みは 寄与 ÷ 選ばれる確率 の平均を掛けるので、偏りは無い）。太陽は今のまま毎回 1 本（角度 0 のデルタなので MIS は無い）。
 // - 光の単位（計画の問 T17）: BSDF は物理の形（拡散 ρ/π、鏡面 D·Vis·F。Vis は 1 / (4 N·L N·V) を含む Smith）。光の値は照度（光の表と太陽の色は、
 //   ラスターの値 × π。PathTracePass が掛ける）。ラスターの ShadePbrLightPS（1/π を光の側に入れ、鏡面に π を掛ける形）と、同じ値になる。
 // - BSDF の形（計画の問 T18）: ラスターと同じ式（GGX・高さの相関のある Smith・Schlick。PbrSurfaceMath.hlsli）。拡散に 1 − F を掛けない。粗さは PBR_MIN_ROUGHNESS
@@ -153,7 +156,7 @@ float3 EvaluatePathTraceBsdf(PathTraceBsdf bsdf, float3 toEye, float3 toLight)
                 const float2 lightEnergy = SamplePathTraceEnergy(normalDotLight, bsdf.roughness);
                 value *= bsdf.diffuseViewScale * (1.0f - (PBR_DIELECTRIC_F0 * lightEnergy.x + lightEnergy.y));
             }
-            value += ComputeFresnelPS(bsdf.f0, viewDotHalf) * (ComputeGgxDistributionPS(normalDotHalf, bsdf.alpha) * ComputeSmithVisibilityPS(normalDotLight, normalDotView, bsdf.alpha)) *
+            value += ComputeRoughFresnelPS(bsdf.f0, viewDotHalf, bsdf.roughness) * (ComputeGgxDistributionPS(normalDotHalf, bsdf.alpha) * ComputeSmithVisibilityPS(normalDotLight, normalDotView, bsdf.alpha)) *
                 bsdf.specularScale;
         }
         result = value * normalDotLight;
@@ -238,8 +241,9 @@ float ComputePathTraceBsdfPdf(PathTraceBsdf bsdf, float3 toEye, float3 toLight, 
     return pdf;
 }
 
-// 次の向きを引き、重み（BSDF × cos ÷ pdf）を返す。引けなければ重み 0。random は 3 つの 0〜1 の乱数（x で拡散か鏡面かを選ぶ）
-float3 SamplePathTraceBsdf(PathTraceBsdf bsdf, float3 toEye, float3 random, out float3 toLight)
+// 次の向きを引き、重み（BSDF × cos ÷ pdf）を返す。引けなければ重み 0。random は 3 つの 0〜1 の乱数（x で拡散か鏡面かを選ぶ）。pdf は引いた向きの pdf
+// （立体角あたり。環境の MIS の重みに使う。PT4）
+float3 SamplePathTraceBsdf(PathTraceBsdf bsdf, float3 toEye, float3 random, out float3 toLight, out float pdf)
 {
     float3 tangent;
     float3 bitangent;
@@ -259,7 +263,7 @@ float3 SamplePathTraceBsdf(PathTraceBsdf bsdf, float3 toEye, float3 random, out 
         const float phi = 2.0f * PBR_PI * random.z;
         toLight = radius * cos(phi) * tangent + radius * sin(phi) * bitangent + sqrt(max(1.0f - random.y, 0.0f)) * bsdf.normal;
     }
-    const float pdf = ComputePathTraceBsdfPdf(bsdf, toEye, toLight, specularProbability);
+    pdf = ComputePathTraceBsdfPdf(bsdf, toEye, toLight, specularProbability);
     return pdf > 0.0f ? EvaluatePathTraceBsdf(bsdf, toEye, toLight) / pdf : float3(0.0f, 0.0f, 0.0f);
 }
 
@@ -337,6 +341,103 @@ float3 ShadePathTraceDirectLighting(PathTraceHit hit, float3 toEye, PathTraceBsd
                     color += value;
                 }
             }
+        }
+    }
+    return color;
+}
+
+// 絵の経路の点とスポットの候補の数（PT4。計画の問 T31 の仮の値。確かめのノイズを見て直す）
+static const uint PATH_TRACE_LIGHT_CANDIDATE_COUNT = 4;
+// 光の輝度の重み（Rec. 709。C++ の ComputePathTraceLightWeight と同じ値）
+static const float3 PATH_TRACE_LUMINANCE_WEIGHTS = float3(0.2126f, 0.7152f, 0.0722f);
+
+// 別名の表の行 index（C++ の PathTraceLightAlias。x は i のままにする確率、y は別名の光の番号、z は光 index が選ばれる確率）
+float4 LoadPathTraceLightAlias(uint index)
+{
+    const ByteAddressBuffer ring = ResourceDescriptorHeap[g_ptUploadRingIndex];
+    return asfloat(ring.Load4(g_ptLightAliasOffset + index * 16u));
+}
+
+// 一様な乱数 u（0〜1）で別名の表から光を 1 つ選ぶ。probability は、その光が選ばれる確率
+uint SamplePathTraceLightIndex(float u, out float probability)
+{
+    const float scaled = u * (float)g_ptLightCount;
+    const uint row = min((uint)scaled, g_ptLightCount - 1u);
+    const float4 entry = LoadPathTraceLightAlias(row);
+    const uint index = scaled - (float)row < entry.x ? row : asuint(entry.y);
+    probability = index == row ? entry.z : LoadPathTraceLightAlias(index).z;
+    return index;
+}
+
+// 光 index の、影なしの寄与（BSDF × cos × 光の色 × 減衰）。toLight は光への向き
+float3 EvaluatePathTracePunctualLight(uint index, PathTraceHit hit, float3 toEye, PathTraceBsdf bsdf, out float3 toLight)
+{
+    const PunctualLight light = LoadPathTraceLight(index);
+    const float attenuation = ComputePunctualAttenuationPS(light, hit.position, toLight);
+    return attenuation > 0.0f ? EvaluatePathTraceBsdf(bsdf, toEye, toLight) * (light.colorAndSpotCosOuter.rgb * attenuation) : float3(0.0f, 0.0f, 0.0f);
+}
+
+// 絵の経路の直接光（太陽と、別名の表から候補を引いて 1 つに絞った点かスポット。どちらも影のレイ 1 本。PT4）。random は候補の数 + 1 個の乱数を読む
+// （dimension から。最後の 1 つで候補から選ぶ）
+float3 ShadePathTraceSampledDirectLighting(PathTraceHit hit, float3 toEye, PathTraceBsdf bsdf, uint2 pixel, uint dimension)
+{
+    // 太陽
+    float3 color = 0.0f;
+    const float3 sun = EvaluatePathTraceBsdf(bsdf, toEye, g_ptSunToLight) * g_ptSunIrradiance;
+    if (any(sun != 0.0f) && !IsPathTraceOccluded(MakePathTraceShadowOrigin(hit.position, hit.faceNormal, g_ptSunToLight), g_ptSunToLight, PATH_TRACE_RAY_MAX_DISTANCE))
+    {
+        color += sun;
+    }
+    if (g_ptLightCount == 0u)
+    {
+        return color;
+    }
+    // 候補を引き、寄与の見積もり ÷ 選ばれる確率 を重みにする
+    uint candidates[PATH_TRACE_LIGHT_CANDIDATE_COUNT];
+    float weights[PATH_TRACE_LIGHT_CANDIDATE_COUNT];
+    float weightSum = 0.0f;
+    [unroll] for (uint k = 0u; k < PATH_TRACE_LIGHT_CANDIDATE_COUNT; ++k)
+    {
+        float probability;
+        candidates[k] = SamplePathTraceLightIndex(PathTraceRandom(pixel, g_ptSampleIndex, dimension + k), probability);
+        float3 toLight;
+        const float target = dot(EvaluatePathTracePunctualLight(candidates[k], hit, toEye, bsdf, toLight), PATH_TRACE_LUMINANCE_WEIGHTS);
+        weights[k] = probability > 0.0f && target > 0.0f ? target / probability : 0.0f;
+        weightSum += weights[k];
+    }
+    if (!(weightSum > 0.0f))
+    {
+        return color; // どの候補も、この点を照らさない
+    }
+    // 重みの比で 1 つ選ぶ
+    float pick = PathTraceRandom(pixel, g_ptSampleIndex, dimension + PATH_TRACE_LIGHT_CANDIDATE_COUNT) * weightSum;
+    uint chosen = PATH_TRACE_LIGHT_CANDIDATE_COUNT - 1u;
+    [unroll] for (uint j = 0u; j < PATH_TRACE_LIGHT_CANDIDATE_COUNT; ++j)
+    {
+        if (weights[j] > 0.0f && pick < weights[j])
+        {
+            chosen = j;
+            break;
+        }
+        pick -= weights[j];
+    }
+    while (!(weights[chosen] > 0.0f) && chosen > 0u) // 浮動小数の誤差で、重み 0 の終わりに落ちたとき
+    {
+        --chosen;
+    }
+    float3 toLight;
+    const float3 value = EvaluatePathTracePunctualLight(candidates[chosen], hit, toEye, bsdf, toLight);
+    const float target = dot(value, PATH_TRACE_LUMINANCE_WEIGHTS);
+    if (target > 0.0f)
+    {
+        const PunctualLight light = LoadPathTraceLight(candidates[chosen]);
+        const float3 origin = MakePathTraceShadowOrigin(hit.position, hit.faceNormal, toLight);
+        const float3 offset = light.positionAndInvRangeSq.xyz - origin;
+        const float distance = length(offset);
+        if (!IsPathTraceOccluded(origin, offset / max(distance, 1e-20f), distance))
+        {
+            // 寄与 ÷ 見積もり × 重みの平均（RIS の重み）
+            color += value * (weightSum / ((float)PATH_TRACE_LIGHT_CANDIDATE_COUNT * target));
         }
     }
     return color;

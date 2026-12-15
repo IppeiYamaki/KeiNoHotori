@@ -16,12 +16,14 @@
 
 #include "Engine/DebugTools/CodeCommentDebugGui.h"
 #include "Engine/DebugTools/DebugImGuiSystem.h"
+#include "Engine/DebugTools/EditorCommands.h"
 #include "Engine/DebugTools/EditorDragDrop.h"
 #include "Engine/DebugTools/EditorIconWidgets.h"
 #include "Engine/DebugTools/EditorIcons.h"
 #include "Engine/DebugTools/FieldCode.h"
 #include "Engine/DebugTools/GameViewPanel.h"
 #include "Engine/DebugTools/ImGuiDebugGui.h"
+#include "Engine/DebugTools/MaterialAssetInspect.h"
 #include "Engine/DebugTools/SceneEditTools.h"
 #include "Engine/DebugTools/SceneViewPanel.h"
 #include "Engine/Render/DebugDraw.h"
@@ -40,6 +42,7 @@
 #include "Engine/Scene/EngineServices.h"
 #include "Engine/Scene/GameObject.h"
 #include "Engine/Scene/IDebugGui.h"
+#include "Engine/Scene/Reflection/MaterialFields.h"
 #include "Engine/Scene/Reflection/TypeRegistry.h"
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/Serialization/SceneFieldReferences.h"
@@ -48,6 +51,7 @@
 #include "Engine/Utility/CodeLiteral.h"
 #include "Engine/Utility/Math/EulerAngles.h"
 #include "Engine/Utility/Math/MathConstants.h"
+#include "Engine/Utility/StringConvert.h"
 #include "ThirdParty/imgui/imgui.h"
 // 見出しの開閉を覚える鍵（ImHashStr）に使う内部の API（最初の配置は 8c-1 から DebugImGuiSystem の既定の配置）。
 // ImGui の版は固定している（FW12-LIB-001）
@@ -290,6 +294,12 @@ namespace Engine {
         // 既定の配置（8c-1）では、階層を左、インスペクターを右の上に置く
         imGuiSystem.RegisterDefaultDock(kHierarchyWindowId, DebugDockArea::Left);
         imGuiSystem.RegisterDefaultDock(kInspectorWindowId, DebugDockArea::RightTop);
+        // 物の欄の下の「Material の値」の木を開いた資産の Material は、直す前の値を覚える（元に戻す命令にする。M3）
+        m_fieldInspector.SetMaterialShown([this](const std::shared_ptr<Material>& material) {
+            if (m_commands != nullptr && m_materialEditAssets != nullptr) {
+                m_materialEdits.Track(*m_materialEditAssets, material);
+            }
+        });
     }
 
     void SceneDebugPanel::Show(Scene* scene, const RenderView& view, bool isGameRunning, bool isInputBlocked) {
@@ -389,6 +399,31 @@ namespace Engine {
         const Scene* const previousScene = m_inspectorReferencesScene;
         m_inspectorReferencesScene = nullptr;
         if (!m_fieldInspector.HasPendingReference()) {
+            m_isPendingDropOnMaterial = false;
+            return;
+        }
+        // インスペクターに出している Material の資産の欄に置いた値（M2）: まだ同じ物を出している間だけ入れる
+        if (std::exchange(m_isPendingDropOnMaterial, false)) {
+            const std::shared_ptr<Material> material = std::exchange(m_pendingDropMaterial, {}).lock();
+            if (material != nullptr && material == m_inspectedMaterial && scene != nullptr) {
+                bool isApplied = false;
+                if (previousReferences != nullptr && previousScene == scene) {
+                    isApplied = m_fieldInspector.ApplyPendingReference(*previousReferences);
+                }
+                else {
+                    SceneFieldReferences references(*scene, &scene->GetServices().GetAssetManager());
+                    isApplied = m_fieldInspector.ApplyPendingReference(references);
+                }
+                m_isInspectedMaterialEdited = isApplied || m_isInspectedMaterialEdited;
+                // 前のフレームの Show で覚えた値（置く前の値）と比べて、元に戻す命令にする（M3）
+                if (isApplied && m_commands != nullptr) {
+                    static_cast<void>(m_materialEdits.Commit(*m_commands));
+                }
+            }
+            else {
+                m_fieldInspector.DiscardPendingReference();
+            }
+            m_pendingDropComponent = nullptr;
             return;
         }
         // 持ち主が消えていれば捨てる（Component のアドレスは比べるだけ）
@@ -413,8 +448,15 @@ namespace Engine {
             }
             m_isSceneEdited = isApplied || m_isSceneEdited;
             if (isApplied && before) {
-                PushObjectStateChange(*m_commands, std::move(*before), CaptureObjectState(*object), std::format("値を置く（{}）", object->GetName()),
+                EditorObjectState after = CaptureObjectState(*object);
+                const std::size_t objectCount = IsSameObjectState(*before, after) ? 0 : 1;
+                PushObjectStateChange(*m_commands, std::move(*before), std::move(after), std::format("値を置く（{}）", object->GetName()),
                     std::format("Set {}", object->GetName()));
+                // 「Material の値」の木の中に置いた時は、資産の Material の値が変わる（物の値は同じ）。前のフレームに覚えた値と比べて積み、物の命令とまとめる（M3）
+                const std::size_t count = objectCount + m_materialEdits.Commit(*m_commands);
+                if (count >= 2) {
+                    m_commands->MergeLast(count, std::format("値を置く（{}）", object->GetName()), std::format("Set {}", object->GetName()));
+                }
             }
         }
         else {
@@ -620,6 +662,8 @@ namespace Engine {
                     }
                 }
                 if (clicked.has_value()) {
+                    // 行を押したら、インスペクターは物に戻る（Material の資産を出していても。M1）
+                    ClearInspectedAsset();
                     // Ctrl のクリックは足す・外す、Shift のクリックは主の物からの範囲（見えている行の並び）、ほかは 1 つだけ（エンジン化の E3 ⑤。Unity と同じ）
                     const ImGuiIO& clickIo = ImGui::GetIO();
                     const GameObjectHandle handle = clicked->m_handle;
@@ -961,7 +1005,10 @@ namespace Engine {
         m_isInspectorFocused = false;
         if (ImGui::Begin(SelectDebugText(language, "インスペクター###Inspector", "Inspector"))) {
             m_isInspectorFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-            if (scene == nullptr) {
+            if (IsInspectingAsset()) {
+                ShowMaterialAssetInspector(scene, language);
+            }
+            else if (scene == nullptr) {
                 ImGui::TextDisabled("%s", SelectDebugText(language, "Scene がありません", "No scene"));
             }
             else if (selected == nullptr) {
@@ -1022,7 +1069,9 @@ namespace Engine {
                 if (m_commands != nullptr && (!m_isInspectorEditing || !m_inspectorBefore || m_inspectorBefore->m_objectId != selected->GetId())) {
                     m_isInspectorEditing = false;
                     m_inspectorBefore = CaptureObjectState(*selected);
+                    m_materialEdits.Reset(); // 「Material の値」の木の Material は、欄を出す時に覚え直す（M3）
                 }
+                m_materialEditAssets = &scene->GetServices().GetAssetManager();
                 ImGui::BeginGroup();
                 ShowTransform(*selected, language);
                 ShowComponentList(*selected, language);
@@ -1032,8 +1081,15 @@ namespace Engine {
                     m_isInspectorEditing = m_commands != nullptr;
                 }
                 if (m_isInspectorEditing && !ImGui::IsItemActive() && m_inspectorBefore) {
-                    PushObjectStateChange(*m_commands, std::move(*m_inspectorBefore), CaptureObjectState(*selected), std::format("値を変える（{}）", selected->GetName()),
+                    EditorObjectState after = CaptureObjectState(*selected);
+                    const std::size_t objectCount = IsSameObjectState(*m_inspectorBefore, after) ? 0 : 1;
+                    PushObjectStateChange(*m_commands, std::move(*m_inspectorBefore), std::move(after), std::format("値を変える（{}）", selected->GetName()),
                         std::format("Change {}", selected->GetName()));
+                    // 「Material の値」の木で資産の Material を直した分も積み、物の命令とまとめる（M3。物の値は参照だけなので、多くは Material の命令だけになる）
+                    const std::size_t count = objectCount + m_materialEdits.Commit(*m_commands);
+                    if (count >= 2) {
+                        m_commands->MergeLast(count, std::format("値を変える（{}）", selected->GetName()), std::format("Change {}", selected->GetName()));
+                    }
                     m_inspectorBefore.reset();
                     m_isInspectorEditing = false;
                 }
@@ -1042,6 +1098,148 @@ namespace Engine {
             }
         }
         ImGui::End();
+    }
+
+    void SceneDebugPanel::InspectMaterialAsset(std::filesystem::path path, std::shared_ptr<Material> material) {
+        // 階層の選びはやめる（後に選んだ方を出す。消す・複製などのキーが、見えていない物に効かないように）
+        m_selected = {};
+        m_selection.clear();
+        m_pendingSingleSelect.reset();
+        m_inspectedMaterialPath = std::move(path);
+        m_inspectedMaterial = std::move(material);
+        m_inspectedMaterialCountTime = -1.0; // 次に出すときに数える
+        m_isInspectedMaterialUnsaved = false; // Application が、選んだ直後に比べて置く
+        m_isInspectedMaterialEditing = false;
+    }
+
+    void SceneDebugPanel::ShowMaterialAssetInspector(const Scene* scene, DebugLanguage language) {
+        ImGui::PushID("MaterialAsset");
+        // 頭: 名前（ファイルの名前から .material.json を除いた物）とパス
+        const std::filesystem::path& path = *m_inspectedMaterialPath;
+        std::string name = PathToUtf8(path.filename());
+        constexpr std::string_view kSuffix = ".material.json";
+        if (name.size() > kSuffix.size()) {
+            name.resize(name.size() - kSuffix.size());
+        }
+        // 保存していない印（*）は、書く JSON がファイルと違う時（Application が 0.5 秒ごとと、直した時と保存の後に比べる。M2）
+        const bool isUnsaved = m_inspectedMaterial != nullptr && m_isInspectedMaterialUnsaved;
+        ImGui::Text("Material: %s%s", name.c_str(), isUnsaved ? " *" : "");
+        if (isUnsaved) {
+            ImGui::SetItemTooltip("%s", SelectDebugText(language, "保存していない変更がある", "Has unsaved changes"));
+        }
+        ImGui::TextDisabled("%s", WideToUtf8(path.generic_wstring()).c_str());
+        if (m_inspectedMaterial == nullptr) {
+            ImGui::TextDisabled("%s", SelectDebugText(language, "読めない（理由はログの窓）", "Cannot be read (see the Log window)"));
+            ImGui::PopID();
+            return;
+        }
+        // 「保存」: この Material だけを書く（停止の間で、変えた時だけ押せる。Ctrl+S でも書く。M2）
+        ImGui::BeginDisabled(!m_canSaveInspectedMaterial || !isUnsaved);
+        if (ImGui::Button(SelectDebugText(language, "保存###SaveMaterialAsset", "Save###SaveMaterialAsset"))) {
+            m_isMaterialSaveRequested = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("%s", SelectDebugText(language, "この Material だけをファイルに書く（停止の間だけ。Ctrl+S でも書く）",
+            "Write only this material to its file (while stopped. Ctrl+S also writes it)"));
+        // 「ファイルから読み直す」: 外（メモ帳など）で書き替えたファイルの値を入れ直す（見張りはしない。停止の間だけ。保存していない値があれば確かめる。M4。計画の問 7 の A）
+        ImGui::SameLine();
+        ImGui::BeginDisabled(m_isInspectedMaterialPlaying || m_isInspectedMaterialBlocked);
+        if (ImGui::Button(SelectDebugText(language, "ファイルから読み直す###ReloadMaterialAsset", "Reload from file###ReloadMaterialAsset"))) {
+            if (isUnsaved) {
+                m_shouldOpenMaterialReloadConfirm = true;
+            }
+            else {
+                m_isMaterialReloadRequested = true;
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("%s", SelectDebugText(language, "ファイルの値を、この Material に入れ直す（停止の間だけ。元に戻せる）",
+            "Put the values in the file into this material again (while stopped; can be undone)"));
+        if (std::exchange(m_shouldOpenMaterialReloadConfirm, false)) {
+            ImGui::OpenPopup("###MaterialReloadConfirm");
+        }
+        if (ImGui::BeginPopupModal(SelectDebugText(language, "ファイルから読み直す###MaterialReloadConfirm", "Reload from file###MaterialReloadConfirm"), nullptr,
+                ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted(SelectDebugText(language, "保存していない値を捨てて、ファイルから読み直しますか（元に戻すで戻せる）。",
+                "Discard the unsaved values and reload from the file? (Undo brings them back.)"));
+            if (ImGui::Button(SelectDebugText(language, "読み直す###Reload", "Reload###Reload"))) {
+                m_isMaterialReloadRequested = true;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(SelectDebugText(language, "やめる（Esc）###Cancel", "Cancel (Esc)###Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+        // □ で戻せなかった Material は、値を選ぶまで保存できない（E2 の R5）。再生の間に直した値は □ で戻る（計画の問 3 の A。M3）
+        if (m_isInspectedMaterialBlocked) {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", SelectDebugText(language, "□ で戻せなかった。値を選ぶまで保存できない",
+                "Could not be restored on Stop. Choose its values before saving"));
+            ImGui::PopTextWrapPos();
+            if (ImGui::Button(SelectDebugText(language, "Material の確かめを開く###OpenMaterialCheck", "Open material check###OpenMaterialCheck"))) {
+                m_isMaterialCheckRequested = true;
+            }
+        }
+        else if (m_isInspectedMaterialPlaying) {
+            ImGui::TextDisabled("%s", SelectDebugText(language, "再生中に直した値は □ で戻る", "Values changed while playing return on Stop"));
+        }
+        // 使っている物の数（欄の値を読むので、選んだ時と 0.5 秒ごとと場面が替わった時だけ数える）
+        if (scene == nullptr) {
+            ImGui::TextDisabled("%s", SelectDebugText(language, "Scene がありません", "No scene"));
+        }
+        else {
+            constexpr double kCountInterval = 0.5;
+            const double now = ImGui::GetTime();
+            if (m_inspectedMaterialCountTime < 0.0 || now - m_inspectedMaterialCountTime >= kCountInterval || m_inspectedMaterialCountScene != scene) {
+                m_inspectedMaterialUsers = CountMaterialAssetUsers(*scene, *m_inspectedMaterial);
+                m_inspectedMaterialCountTime = now;
+                m_inspectedMaterialCountScene = scene;
+            }
+            ImGui::Text(SelectDebugText(language, "使っている物 %zu", "Used by %zu"), m_inspectedMaterialUsers);
+            ImGui::SetItemTooltip("%s", SelectDebugText(language, "今の場面の中で、この Material を指している物の数", "Objects in the current scene that use this material"));
+        }
+        ImGui::Separator();
+        // 値の欄（場面の物の Material の欄の下の「Material の値」と同じ表）。テクスチャなどの参照の文字は、今の場面の口で作る
+        IFieldReferenceResolver* resolver = nullptr;
+        if (scene != nullptr) {
+            if (m_inspectorReferences == nullptr || m_inspectorReferencesScene != scene) {
+                m_inspectorReferences = std::make_unique<SceneFieldReferences>(*scene, &scene->GetServices().GetAssetManager());
+                m_inspectorReferencesScene = scene;
+            }
+            resolver = m_inspectorReferences.get();
+        }
+        // 直すと、同じ資産を使う全部の物の描画に出る（場面の物の「Material の値」と同じ）。欄を離したら直し終えた印にする（保存していない印を比べ直す。M2）。
+        // 場面を変えた印は立てない（場面のファイルは変わらない）
+        const bool hadPendingDrop = m_fieldInspector.HasPendingReference();
+        // 直していない間は、毎フレーム直す前の値を覚え直す（元に戻す命令にする。M3）
+        if (!m_isInspectedMaterialEditing) {
+            m_materialEdits.Reset();
+        }
+        if (scene != nullptr && m_commands != nullptr) {
+            m_materialEditAssets = &scene->GetServices().GetAssetManager();
+            m_materialEdits.Track(*m_materialEditAssets, m_inspectedMaterial);
+        }
+        ImGui::BeginGroup();
+        const bool isChanged = m_fieldInspector.Show(GetMaterialFields(), m_inspectedMaterial.get(), language, resolver);
+        ImGui::EndGroup();
+        if (isChanged || ImGui::IsItemEdited()) {
+            m_isInspectedMaterialEditing = true;
+        }
+        if (m_isInspectedMaterialEditing && !ImGui::IsItemActive()) {
+            m_isInspectedMaterialEditing = false;
+            m_isInspectedMaterialEdited = true;
+            if (m_commands != nullptr) {
+                static_cast<void>(m_materialEdits.Commit(*m_commands));
+            }
+        }
+        // 引っ張って置いた値は、次のフレームの頭で入れる（ApplyPendingFieldDrop。その時もまだ同じ物を出していれば）
+        if (!hadPendingDrop && m_fieldInspector.HasPendingReference()) {
+            m_isPendingDropOnMaterial = true;
+            m_pendingDropMaterial = m_inspectedMaterial;
+        }
+        ImGui::PopID();
     }
 
     void SceneDebugPanel::ShowTransform(GameObject& object, DebugLanguage language) {

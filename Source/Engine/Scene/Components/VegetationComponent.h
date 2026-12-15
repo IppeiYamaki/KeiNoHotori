@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "Engine/Graphics/Vegetation/VegetationCulling.h"
 #include "Engine/Graphics/Vegetation/VegetationGpuLayout.h"
 #include "Engine/Graphics/Vegetation/VegetationInstances.h"
 #include "Engine/Graphics/Vegetation/VegetationWind.h"
@@ -30,6 +31,7 @@ namespace Engine {
         std::uint32_t m_lodCount = 1;                                                           ///< LOD の段の数（1〜kVegetationMaxLodCount。全部の変種で同じ）
         std::array<float, kVegetationMaxLodCount - 1> m_lodDistances = { 20.0f, 40.0f, 80.0f }; ///< 段を下げる距離（m。0 以上で小さい順。使うのは m_lodCount − 1 個）
         float m_maxDistance = 0.0f;                                                             ///< 描く距離（m。カメラから 1 本を包む球までの距離が、これを超えたら描かない。0 以下なら限りなし）
+        VegetationThinning m_thinning;                                                          ///< 遠くほど本数を減らす間引き（既定は間引かない。VegetationCulling.h の決まり 3c）
         std::shared_ptr<Material> m_material;                                                   ///< 材質（値とテクスチャを使う。全部の変種と段で同じ）
         bool m_shouldReceiveShadows = true;                                                     ///< 影を受けるか
         bool m_shouldCastShadows = false;                                                       ///< 影を落とすか（既定 false。木の型だけ true にする。b③）
@@ -49,6 +51,7 @@ namespace Engine {
         std::uint32_t m_lodCount = 1;                                    ///< LOD の段の数
         std::array<float, kVegetationMaxLodCount - 1> m_lodDistances{}; ///< 段を下げる距離（m）
         float m_maxDistance = 0.0f;                                      ///< 描く距離（m。0 以下なら限りなし）
+        VegetationThinning m_thinning;                                   ///< 遠くほど本数を減らす間引き
         float m_boundingRadius = 0.0f;                                   ///< 大きさ 1 の 1 本を、根元を中心に包む球の半径（全部の形の境界の箱から。カリングに使う）
         bool m_shouldReceiveShadows = true;                              ///< 影を受けるか
         bool m_shouldCastShadows = false;                                ///< 影を落とすか（b③）
@@ -79,6 +82,13 @@ namespace Engine {
         /// @brief 型の数の最大。
         static constexpr std::uint32_t kMaxTypeCount = 64;
 
+        /// @brief 型の重さに効く値（LOD の段を下げる距離、描く距離、間引き。SetTypeCost で変え、インスペクターでも変えられる）。
+        struct TypeCost final {
+            std::array<float, kVegetationMaxLodCount - 1> m_lodDistances{}; ///< 段を下げる距離（m。0 以上で小さい順。使うのは型の LOD の数 − 1 個）
+            float m_maxDistance = 0.0f;                                      ///< 描く距離（m。0 以下なら限りなし）
+            VegetationThinning m_thinning;                                   ///< 間引き
+        };
+
         VegetationComponent();
         ~VegetationComponent() override;
 
@@ -99,6 +109,14 @@ namespace Engine {
 
         /// @brief 型 type の中身（番号が範囲の外なら nullptr）。
         [[nodiscard]] const VegetationTypeInfo* FindType(std::uint32_t type) const;
+
+        /// @brief 型 type の重さに効く値を変える（次の Submit から効く。足したときの値は覚えておき、インスペクターの「足したときの値に戻す」で戻せる）。
+        /// @return 型の番号が範囲の外、距離が有限でないか負か小さい順でない、描く距離が NaN、間引きの値が置いてよくない（IsValidVegetationThinning）ときは、
+        ///         Error を出して何も変えずに false
+        bool SetTypeCost(std::uint32_t type, const TypeCost& cost);
+
+        /// @brief 型 type の今の重さに効く値（番号が範囲の外なら std::nullopt）。
+        [[nodiscard]] std::optional<TypeCost> FindTypeCost(std::uint32_t type) const;
 
         /// @brief 型 type のインスタンスを全部置き換える。
         /// @return 型の番号が範囲の外、数が VegetationInstanceTable::kMaxInstances を超える、置いてよくない 1 本（IsValidVegetationInstance）か、
@@ -157,13 +175,15 @@ namespace Engine {
         void OnDestroy() override;
 
 #if ENGINE_DEBUG_TOOLS
-        /// @brief 型の数、インスタンスの数の合計、GPU に写してある数の合計、GPU のバッファの大きさの合計をデバッグの窓に出す。
+        /// @brief 型の数、インスタンスの数の合計、GPU に写してある数の合計、GPU のバッファの大きさの合計をデバッグの窓に出し、型ごとの重さに効く値
+        ///        （LOD の距離、描く距離、間引き）を変えられるようにする（変えた値は保存しない。Scene がコードで置く値が既定）。
         void OnDebugGui(IDebugGui& gui) override;
 #endif
 
         /// @brief 型と、そのインスタンスの表と、GPU のバッファ。
         struct TypeEntry final {
             VegetationTypeInfo m_info;
+            TypeCost m_initialCost;                             ///< 足したときの重さに効く値（インスペクターの「足したときの値に戻す」の行き先）
             std::vector<std::shared_ptr<Mesh>> m_groupMeshes;   ///< 群（変種 × LOD の数 + LOD）ごとの形（持ち主）
             std::vector<const Mesh*> m_groupMeshPointers;       ///< 同じ並びの借用（描画の要求に渡す列）
             VegetationInstanceTable m_instances;                ///< CPU の写し

@@ -12,9 +12,10 @@ namespace Engine {
     class RiverPath;
 
     /// @brief 水の高さ場の 1 点（9 の段の 9e2w の c②）。GPU の StructuredBuffer の並びと同じ（WaterSurface.hlsli の WaterSample。20 バイト）。
-    /// @note  水の深さが 0 以下の点は「水が無い」。水の面は、4 隅の点がどれも水のある枡だけに張る。
+    /// @note  水の深さが 0 以下の点は「水が無い」で、水面の高さには川床（地面）の高さを入れる。水の面は、4 隅のどれかに水がある枡に張り、乾いた隅は、
+    ///        水のある隅の平均の高さと、その点の川床の高さの低い方に置く（WaterVS。9e2w の w1）。
     struct WaterSample final {
-        float m_surfaceHeight = 0.0f; ///< 水面の高さ（ワールドの y。メートル）
+        float m_surfaceHeight = 0.0f; ///< 水面の高さ（ワールドの y。メートル。水の無い点では川床の高さ）
         float m_depth = 0.0f;         ///< 水の深さ（水面から底まで。メートル。0 以下は水が無い）
         float m_flowX = 0.0f;         ///< 流れの速さ（ワールドの x。m/s）
         float m_flowZ = 0.0f;         ///< 流れの速さ（ワールドの z。m/s）
@@ -44,6 +45,7 @@ namespace Engine {
     /// @brief 川の線から、格子の水の点を作る（9e2w の c②。問 c-1 の A）。各点で一番近い川の線の点を探し、水際（中心線から幅の半分）の内側なら、
     ///        水位を水面の高さ、水位 − 地面の高さを深さ（0 以下なら水なし）、線の流れの向き × flowSpeed を流れにする。滝の点の上流 foamDistance メートルと、
     ///        滝の区間（落ちた先）の落ち口から foamDistance メートルは、落ち口に近いほど泡を増やす（落ち口で 1）。何本かの線があれば、深い方を採る。
+    ///        水の無い点は、深さ 0、高さ groundHeight にする（9e2w の w1。WaterSample の決まり）。
     /// @param groundHeight ワールドの (x, z) の地面（川床）の高さ（彫った後の地形の高さ）
     /// @param flowSpeed    流れの速さ（m/s。0 以上）
     /// @param foamDistance 滝の前の泡の距離（メートル。0 以上）

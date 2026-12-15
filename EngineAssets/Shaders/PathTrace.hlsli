@@ -38,7 +38,11 @@ cbuffer PathTraceBuffer : register(b13)
     uint g_ptEnvironmentMapIndex;   // 環境のキューブマップの SRV の枡の番号
     uint g_ptWetnessTableOffset;    // 幾何ごとの濡れの表（float4 × 幾何の数）の、リングの頭からのバイトの位置（濡れの仕組みの wt5）
     uint g_ptWetnessCount;          // 幾何ごとの濡れの表の行の数（0 なら読まない）
-    uint g_ptPad2;
+    uint g_ptEnvironmentTableIndex; // 環境の累積和（StructuredBuffer<float>。PathTraceEnvironmentTableCS が書く）の SRV の枡の番号（PT4）
+    uint g_ptEnvironmentSampling;   // 環境の引き方（PATH_TRACE_ENVIRONMENT_*。PT4）
+    uint g_ptLightAliasOffset;      // 点とスポットの別名の表（16 バイト × 光の数）の、リングの頭からのバイトの位置（PT4）
+    uint g_ptEnvironmentTableEnabled; // 1 なら環境の累積和がある（環境の光が on で、表を作れた。PT4）
+    uint g_ptPad3;
 };
 
 // 出す物（C++ の PathTraceOutput と同じ値。計画の問 T10）
@@ -50,6 +54,11 @@ static const uint PATH_TRACE_OUTPUT_EMISSIVE = 4;      // 発光
 static const uint PATH_TRACE_OUTPUT_METALLIC = 5;      // 金属
 static const uint PATH_TRACE_OUTPUT_ROUGHNESS = 6;     // 粗さ
 static const uint PATH_TRACE_OUTPUT_LIGHTING_ONLY_NO_SHADOW = 7; // 光だけ（影なし。基本色 0.5 の灰、発光なし、影のレイなし。PT2）
+
+// 環境の引き方（C++ の PathTraceEnvironmentSampling と同じ値。PT4。計画の問 T32）
+static const uint PATH_TRACE_ENVIRONMENT_MIS = 0;             // 次イベント推定と BSDF のレイを 2 乗の重みで混ぜる（既定）
+static const uint PATH_TRACE_ENVIRONMENT_NEXT_EVENT_ONLY = 1; // 次イベント推定だけ
+static const uint PATH_TRACE_ENVIRONMENT_BSDF_ONLY = 2;       // BSDF のレイが外れたときだけ
 
 // 32 ビットの整数を混ぜるハッシュ（PCG の出力の形。画素とサンプルの番号から、毎回同じ乱数を作る）
 uint PathTraceHash(uint value)

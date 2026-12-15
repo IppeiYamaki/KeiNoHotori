@@ -15,6 +15,7 @@
 #include "Engine/DebugTools/AssetDebugText.h"
 #include "Engine/DebugTools/DebugImGuiSystem.h"
 #include "Engine/DebugTools/EditorDragDrop.h"
+#include "Engine/DebugTools/MaterialAssetInspect.h"
 #include "Engine/Graphics/Animation/MotionClip.h"
 #include "Engine/Graphics/Mesh.h"
 #include "Engine/Graphics/Resources/AssetDecoding.h"
@@ -243,6 +244,7 @@ namespace Engine {
             if (!m_hasScanned) {
                 Rescan();
             }
+            ApplyPendingAssetSelect();
             // ファイル > 開く: Game の資産の Scenes のフォルダを選ぶ（無ければ根を選ぶ。エンジン化の E2 ⑤）
             if (m_isRevealScenesPending) {
                 m_isRevealScenesPending = false;
@@ -294,6 +296,7 @@ namespace Engine {
                     ShowSceneRoot(language);
                     ImGui::PopID();
                 }
+                ShowTreeBackgroundMenu(language);
             }
             ImGui::EndChild();
             // 選んだ物が変わったら（木のクリックか「更新」）、試しに読んだ物と試しの音を手放す（持つのは、選んでいる 1 件の物だけ）
@@ -325,6 +328,9 @@ namespace Engine {
             previous.emplace(m_selection->m_root, m_roots[m_selection->m_root].m_tree.m_entries[m_selection->m_entry].m_relativePath);
         }
         m_selection.reset();
+        // 番号が変わるので、1 回だけ見せる行の覚え（SelectGameAsset）も外す（頼みが残っていれば、調べ直した後に当て直す）
+        m_revealFileEntry.reset();
+        m_revealFileAncestors.clear();
         for (Root& root : m_roots) {
             root.m_tree = ScanProjectFolder(root.m_desc.m_sourceDirectory, root.m_desc.m_name);
         }
@@ -398,6 +404,13 @@ namespace Engine {
             ImGui::SetScrollHereY();
             m_revealEntry.reset();
         }
+        // 作った物を見せる（SelectGameAsset）: 先祖のフォルダを 1 回だけ開く
+        if (isFolder && rootIndex == m_revealFileRoot) {
+            if (const auto found = std::find(m_revealFileAncestors.begin(), m_revealFileAncestors.end(), entryIndex); found != m_revealFileAncestors.end()) {
+                ImGui::SetNextItemOpen(true);
+                m_revealFileAncestors.erase(found);
+            }
+        }
         // 名前の後ろの印: 読み込んである物は ●、リンクのフォルダは →（中に入らない）、根のフォルダが無ければ「見つからない」
         std::string label = entry.m_name;
         if (entryIndex == 0 && root.m_tree.m_isRootMissing) {
@@ -409,6 +422,14 @@ namespace Engine {
         if (const AssetCacheEntry* cacheEntry = FindCacheEntry(root, entry, cacheEntries, cacheIndex); cacheEntry != nullptr && cacheEntry->m_useCount > 0) {
             label += SelectDebugText(language, " ●", " *");
         }
+        // 保存していない Material の資産は、名前の後ろに *（M3）
+        if (!m_unsavedMaterialKeys.empty() && root.m_desc.m_kind == ProjectRootKind::GameAssets && entry.m_kind != ProjectFileKind::Folder &&
+            IsMaterialAssetFile(entry.m_relativePath)) {
+            const std::filesystem::path::string_type key = MakeCacheKey(entry.m_relativePath);
+            if (!key.empty() && std::ranges::find(m_unsavedMaterialKeys, key) != m_unsavedMaterialKeys.end()) {
+                label += " *";
+            }
+        }
         // 場面の定義のファイル（Source の根）は、場面の印（レーン J）
         if (FindSceneItemForFile(root, entry)) {
             label += SelectDebugText(language, "（場面）", " (scene)");
@@ -416,9 +437,17 @@ namespace Engine {
         // ID は名前のハッシュ（ptr_id の形。名前に ## や % があっても、ID と書式が壊れない。親の ID の下で兄弟の名前は重ならないので、「更新」で項目の
         // 番号がずれても、開いていたフォルダの開閉の覚えが別のフォルダへ移らない）
         const bool isOpen = ImGui::TreeNodeEx(MakeHashId(entry.m_name), flags, "%s", label.c_str());
+        if (m_revealFileEntry == entryIndex && rootIndex == m_revealFileRoot) {
+            ImGui::SetScrollHereY();
+            m_revealFileEntry.reset();
+        }
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
             m_selection = Selection{ rootIndex, entryIndex };
             m_selectedSceneItem.reset();
+            // Game の資産の Material の資産は、インスペクターに出す頼みにする（同じ行を押し直しても出す。窓はファイルを書かない。Material の資産をインスペクターで直す M1）
+            if (root.m_desc.m_kind == ProjectRootKind::GameAssets && entry.m_kind != ProjectFileKind::Folder && IsMaterialAssetFile(entry.m_relativePath)) {
+                m_materialSelected = entry.m_relativePath;
+            }
         }
         // Game の資産の行を引っ張ると、インスペクターの資産の欄に置ける（中身は Assets からの相対パス。エンジン化の E2 ②）
         // .prefab.json は、Scene の窓と階層に置く荷（エンジン化の E2 ⑥）
@@ -1091,13 +1120,8 @@ namespace Engine {
         // コードとシェーダーと文字（と、文字として読めるほかの物）は、エディターで開ける。エディターを探すのは、ここで初めて要ったとき
         const bool canOpenInEditor = !isFolder && (target == ProjectOpenTarget::CodeEditor || IsProjectTextPreviewable(entry.m_relativePath));
         // 作る → Scene（Game の資産の根だけ。書く先は、どこで押しても Assets/Scenes/。エンジン化の E2 ⑤）
-        if (root.m_desc.m_kind == ProjectRootKind::GameAssets && m_createSceneFile) {
-            if (ImGui::BeginMenu(SelectDebugText(language, "作る###Create", "Create"))) {
-                if (ImGui::MenuItem(SelectDebugText(language, "Scene###Scene", "Scene"))) {
-                    m_createSceneFile();
-                }
-                ImGui::EndMenu();
-            }
+        if (root.m_desc.m_kind == ProjectRootKind::GameAssets) {
+            ShowCreateMenu(language);
         }
         if (canOpenInEditor) {
             const std::vector<CodeEditor>& editors = GetCodeEditors();
@@ -1175,6 +1199,103 @@ namespace Engine {
         }
     }
 
+    void ProjectPanel::ShowCreateMenu(DebugLanguage language) {
+        // 書く先は、どこで押しても種類ごとの決まったフォルダ（Scene は Assets/Scenes/、Material は Assets/Materials/。作った物の名前の計画の問 6 の A）。
+        // 書くのは SceneFileCommands（この窓は書かない）
+        if (!m_createSceneFile && !m_createMaterialFile && !m_createComponentFile) {
+            return;
+        }
+        if (ImGui::BeginMenu(SelectDebugText(language, "作る###Create", "Create"))) {
+            if (m_createSceneFile && ImGui::MenuItem(SelectDebugText(language, "Scene###Scene", "Scene"))) {
+                m_createSceneFile();
+            }
+            if (m_createMaterialFile) {
+                const bool canCreate = !m_canCreateMaterialFile || m_canCreateMaterialFile();
+                if (ImGui::MenuItem(SelectDebugText(language, "Material###Material", "Material"), nullptr, false, canCreate)) {
+                    m_createMaterialFile();
+                }
+                SetTooltipEvenIfDisabled(canCreate ? SelectDebugText(language, "名前を打って、Assets/Materials/ に既定の Material（Pbr、白、金属 0、粗さ 0.5）を作る",
+                                                         "Type a name to create a default material (Pbr, white, metallic 0, roughness 0.5) in Assets/Materials/")
+                                                   : SelectDebugText(language, "停止の間だけ作れる（再生の間に読んだ Material は、止めた時に戻せない）",
+                                                         "Available only while stopped (a material loaded while playing cannot be restored on Stop)"));
+            }
+            // C++ の Component（Source の決まったフォルダに雛形を書き、Game の .vcxproj に足す。ビルドはしない。C4）
+            if (m_createComponentFile) {
+                const bool canCreate = !m_canCreateComponentFile || m_canCreateComponentFile();
+                if (ImGui::MenuItem(SelectDebugText(language, "C++ の Component###CppComponent", "C++ component###CppComponent"), nullptr, false, canCreate)) {
+                    m_createComponentFile();
+                }
+                SetTooltipEvenIfDisabled(canCreate ? SelectDebugText(language, "名前を打って、Component の雛形の .cpp を書き、Game のプロジェクトに足す（ビルドし直すと「Component を足す」に出る）",
+                                                         "Type a name to write a component template .cpp and add it to the Game project (rebuild to list it in Add Component)")
+                                                   : SelectDebugText(language, "コードのフォルダか Game のプロジェクトのファイルが見つからない",
+                                                         "The code folder or the Game project file was not found"));
+            }
+            ImGui::EndMenu();
+        }
+    }
+
+    void ProjectPanel::ShowTreeBackgroundMenu(DebugLanguage language) {
+        // 木の枠は全部の根を縦に並べるので、何も無い所は Game の資産の根（Assets）の操作と読む（ほかの根には作らない。計画の問 5 の A）
+        const auto gameAssets = std::find_if(m_roots.begin(), m_roots.end(), [](const Root& root) { return root.m_desc.m_kind == ProjectRootKind::GameAssets; });
+        if (gameAssets == m_roots.end()) {
+            return;
+        }
+        if (!ImGui::BeginPopupContextWindow("##ProjectTreeBackground", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
+            return;
+        }
+        ShowCreateMenu(language);
+        if (ImGui::MenuItem(SelectDebugText(language, "更新###Refresh", "Refresh"))) {
+            RequestRescan(); // 木を出している途中なので、次のフレームに調べ直す
+        }
+        if (ImGui::MenuItem(SelectDebugText(language, "エクスプローラーで開く（Assets）###Reveal in Explorer", "Reveal Assets in Explorer"), nullptr, false, !gameAssets->m_tree.m_isRootMissing)) {
+            static_cast<void>(TryOpenFolderInShell(gameAssets->m_desc.m_sourceDirectory.lexically_normal()));
+        }
+        ImGui::EndPopup();
+    }
+
+    void ProjectPanel::SetUnsavedMaterialAssets(const std::vector<std::filesystem::path>& paths) {
+        m_unsavedMaterialKeys.clear();
+        for (const std::filesystem::path& path : paths) {
+            if (std::filesystem::path::string_type key = MakeCacheKey(path); !key.empty()) {
+                m_unsavedMaterialKeys.push_back(std::move(key));
+            }
+        }
+    }
+
+    void ProjectPanel::SelectGameAsset(const std::filesystem::path& relativePath) {
+        m_pendingAssetSelect = relativePath;
+        m_hasScanned = false; // 作ったばかりのファイルは、調べ直すまで木に無い
+        if (IsMaterialAssetFile(relativePath)) {
+            m_materialSelected = relativePath; // 窓を出していなくても、インスペクターには出す（M1）
+        }
+    }
+
+    void ProjectPanel::ApplyPendingAssetSelect() {
+        const std::optional<std::filesystem::path> wanted = std::exchange(m_pendingAssetSelect, std::nullopt);
+        if (!wanted) {
+            return;
+        }
+        for (std::size_t rootIndex = 0; rootIndex < m_roots.size(); ++rootIndex) {
+            if (m_roots[rootIndex].m_desc.m_kind != ProjectRootKind::GameAssets) {
+                continue;
+            }
+            const ProjectFileTree& tree = m_roots[rootIndex].m_tree;
+            const std::optional<std::size_t> found = FindProjectFileEntry(tree, *wanted);
+            if (!found) {
+                continue;
+            }
+            m_selection = Selection{ rootIndex, *found };
+            m_selectedSceneItem.reset();
+            m_revealFileRoot = rootIndex;
+            m_revealFileEntry = *found;
+            m_revealFileAncestors.clear();
+            for (std::size_t parent = tree.m_entries[*found].m_parent; parent != kProjectNoParent && parent < tree.m_entries.size(); parent = tree.m_entries[parent].m_parent) {
+                m_revealFileAncestors.push_back(parent);
+            }
+            return;
+        }
+    }
+
     void ProjectPanel::OpenEntry(const Root& root, const ProjectFileEntry& entry) {
         // Game の資産の .prefab.json は、プレハブの編集の場面を開く（エンジン化の E2 ⑥）
         if (root.m_desc.m_kind == ProjectRootKind::GameAssets && m_openPrefab && entry.m_relativePath.filename().wstring().ends_with(L".prefab.json")) {
@@ -1213,6 +1334,14 @@ namespace Engine {
             }
         }
         return *m_codeEditors;
+    }
+
+    void ProjectPanel::OpenInDefaultCodeEditor(const std::filesystem::path& file) {
+        if (const std::optional<std::size_t> editor = ResolveDefaultCodeEditor()) {
+            OpenInCodeEditor(*editor, file);
+            return;
+        }
+        ENGINE_LOG_WARN(std::format("failed: no code editor was found to open {}.", PathToUtf8(file)));
     }
 
     std::optional<std::size_t> ProjectPanel::ResolveDefaultCodeEditor() {

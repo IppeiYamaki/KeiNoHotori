@@ -21,6 +21,7 @@ struct WalkObstacle final {
     float m_radius = 0.0f;
     bool m_isClimbable = false; ///< 上に乗れるか
     float m_top = 0.0f;         ///< 乗った時の足の高さ（ワールド。m）
+    bool m_isBridge = false;    ///< 渡る所の飛び石と倒木の橋か（上に乗っている間は、深い水と歩ける範囲の外の上でも立て、地形の傾きで止めない。R5）
 };
 
 /// @brief 一人称の歩きの決まり（高さの格子と歩ける範囲で動かす。D3D12 にも Scene にも触れない CPU の値。F2 の問 5）。
@@ -83,6 +84,8 @@ public:
     /// @brief 足元の高さ（地形と、足の下にある乗れる物の上（足の高さ + kStepUp より低い物だけ）の高い方。J3）。
     /// @note  乗れる物の円は、止める円と同じ「半径 + 体の半径」。縁に立った時も上に立つ。
     [[nodiscard]] float SampleSupportHeight(const WalkPosition& position, float footHeight) const;
+    /// @brief 渡る所の飛び石か倒木の橋の上に乗っているか（足の高さが上に届き、円（体の半径を足す）の中。R5）。
+    [[nodiscard]] bool IsOnBridge(const WalkPosition& position, float footHeight) const;
 
     /// @brief 1 回歩く。
     /// @param position  今の位置
@@ -109,7 +112,8 @@ private:
     /// @return 滑った後の位置（長さは 1 回の動きまで）。止めたのが円でないか、今の位置が円の中か、どちらへも滑れなければ std::nullopt
     [[nodiscard]] std::optional<WalkPosition> SlideAlongObstacles(const WalkPosition& position, float stepX, float stepZ, float footHeight) const;
     /// @brief from から to へ動くときの速さの倍率。
-    [[nodiscard]] float ComputeSpeedScale(const WalkPosition& from, const WalkPosition& to) const;
+    /// @param footHeight 足の高さ（渡る所の上では、地形の傾きと水で遅くしない。R5）
+    [[nodiscard]] float ComputeSpeedScale(const WalkPosition& from, const WalkPosition& to, float footHeight) const;
 
     const ValleyData* m_data = nullptr;
     std::vector<WalkObstacle> m_obstacles; ///< 置いた物の当たり

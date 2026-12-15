@@ -26,7 +26,7 @@ namespace Engine {
     /// @brief 1 つの型が 1 フレームに頼む写しの範囲の数の最大（これより多い範囲は、間の狭い物からまとめる）。
     inline constexpr std::uint32_t kVegetationMaxUploadRangeCount = 16;
 
-    /// @brief 見える列の値のうち、インスタンスの番号のビット（下の 24 ビット。上の 8 ビットは、LOD の切り替えのディザのために空けてある）。
+    /// @brief 見える列の値のうち、インスタンスの番号のビット（下の 24 ビット。上の 8 ビットは、間引きの縮める量。VegetationCulling.h の決まり 3c）。
     inline constexpr std::uint32_t kVegetationVisibleIndexMask = 0x00FFFFFFu;
     static_assert(VegetationInstanceTable::kMaxInstances <= kVegetationVisibleIndexMask + 1, "the visible list entry must hold any instance index.");
 

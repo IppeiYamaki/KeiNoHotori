@@ -31,8 +31,8 @@ Game の資産（テクスチャ、モデル、シェーダーなど）を置く
 
 | ファイル | 作り方か入手元 | ライセンス |
 |---|---|---|
-| `Valley/valley_*.r32`・`.r8`・`.rg32`・`valley_meta.json`・`valley_rocks.json`（大岩の場所） | 自作。`Prototypes/Valley/export_valley.js` が、谷の試作の形と焼いた流れを書き出した物。`valley_height.r32` だけは、書き出した後に、滝の幕が滝つぼまで届くように、落ち口の先の 18 点を下げた（LT の `planf/carve/carve_write.py`）。試作から書き出し直すと、この 18 点は元に戻るので、同じ道具で削り直してから水を焼き直す | 自作 |
-| `Valley/valley_water_settled.bin`（落ち着いた川の水。約 0.27 MB） | 自作。LT の TestsG01 の `--bake-water` が、浅い水の計算（`RiverShallowWater`）を谷から落ち着くまで（1,080 秒）進めて、水のある枡だけを書いた物。谷・入口・入れる水の量・計算の式を変えたら焼き直す（TestsG01 の確かめが落ちる） | 自作 |
+| `Valley/valley_*.r32`・`.r8`・`.rg32`・`valley_meta.json`・`valley_rocks.json`（大岩の場所） | 自作。`Prototypes/Valley/export_valley.js` が、谷の試作の形と焼いた流れを書き出した物。`valley_height.r32` だけは、書き出した後に、滝の幕が滝つぼまで届くように、落ち口の先の 18 点を下げた（LT の `planf/carve/carve_write.py`）。試作から書き出し直すと、この 18 点は元に戻るので、同じ式の道具（入力の SHA を書き出し直した物に替えた写し。川を深くした時は LT の `planf/river_requests_20261210/tools/carve_write_r12.py`、水際の坂を入れた時は `planf/river_walk_20261211/tools/carve_write_w.py`）で削り直してから水を焼き直す | 自作 |
+| `Valley/valley_water_settled.bin`（落ち着いた川の水。約 0.27 MB） | 自作。LT の TestsG01 の `--bake-water` が、浅い水の計算（`RiverShallowWater`）を谷から落ち着くまで（川を深くした後は 1,800 秒。`--f0-seconds=2400` で上限を上げて回す）進めて、水のある枡だけを書いた物。谷・入口・入れる水の量・計算の式を変えたら焼き直す（TestsG01 の確かめが落ちる） | 自作 |
 | `Models/Iwana/Iwana.glb`（ニッコウイワナ） | ffish.asia / floraZia.com の写真のモデル（Sketchfab。CC0）を、FW12 の `Tools/MeshReduce` で軽くした物（約 69 万 → 2.5 万の三角形、約 18 cm） | CC0 |
 | `Models/Fish/Yamame.glb`・`Kawamutsu.glb`・`Takahaya.glb`（ヤマメ・カワムツ・タカハヤ） | ffish.asia / floraZia.com の写真のモデル（Sketchfab。CC0。手元に取ってあった物。ヤマメ 9a2afe1e、カワムツ 5be6847e、タカハヤ 94ba1065）を、FW12 の `Tools/MeshReduce` で軽くした物（2〜2.5 万の三角形。2026-11-27） | CC0 |
 | `Models/Camp/*.glb`（キャンプの道具 13 個） | 自作（ユーザーが作った物）。`03_Armrest_chair.glb`（10 万 → 3 万の三角形）と `09_Woven_rattan_basket.glb`（6.4 万 → 3.2 万）は、FW12 の `Tools/MeshReduce` で軽くした | 自作 |

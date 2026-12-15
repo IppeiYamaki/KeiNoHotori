@@ -20,12 +20,14 @@
 #include "Engine/Render/IRenderPass.h"
 #include "Engine/Render/PathTraceConstants.h"
 #include "Engine/Render/PathTraceEnergyTable.h"
+#include "Engine/Render/PathTraceLightSampling.h"
 #include "Engine/Render/RenderFrame.h"
 #include "Engine/Render/ShaderConstants.h"
 #include "Engine/Utility/Math/Matrix.h"
 #include "Engine/Utility/Math/Vector3.h"
 
 namespace Engine {
+    class ComputeShader;
     class PipelineStateCache;
     class Shader;
 
@@ -38,6 +40,9 @@ namespace Engine {
     ///        絞らない。薄めない）の直接光（光ごとに影のレイ 1 本）+ 発光。光の表（PunctualLightRecord の並び。色は × π）は PrepareFrame が CPU の列に作り、
     ///        Draw がリングに書く。PT3 の絵は経路（反射の上限 SetMaxBounceCount、ロシアンルーレット、エネルギーの表（起動のときに CPU で作り、パストレースの
     ///        フレームだけリングに書く）、照り返しが外れたら環境、カメラのレイが外れたら空）。空の式のために、SkyPass と同じ口で自分の SkyCB（b7）を作って置く。
+    ///        PT4: 点とスポットの別名の表（PathTraceLightAlias。BuildLights が光の表と一緒に作り、Draw がリングに書く）と、環境の累積和（環境のキューブが
+    ///        作り直されたフレームに、PathTraceEnvironmentTableCS を標準の計算のルートシグネチャで 2 回流して自分の GpuBuffer に書く）。帯の「環境の引き方」
+    ///        （SetEnvironmentSampling）で、環境の次イベント推定と BSDF のレイの混ぜ方を選ぶ。
     ///        やり直し（サンプルの数を 0 に戻す）: カメラの行列（ビューと投影）か出力の大きさか場面の指紋（PathTraceSceneTables）か光（太陽と光の表）か空と環境
     ///        （SkyCB、環境の光の強さと作った回数、環境光の色。PT3）が変わったとき、描き方か出す物か反射の上限を選び直したとき、RequestReset。
     ///        目標のサンプルの数に届いたら流すのを止め、平均を書くだけにする。蓄積と的は、パストレースの視点の物だけを PrepareFrame で作り、ほかの視点の物は手放す。
@@ -51,6 +56,8 @@ namespace Engine {
         static constexpr std::uint32_t kMaxTargetSampleCount = 1u << 20; ///< 目標のサンプルの数の上限（float の w で数えられる範囲より十分小さい）
         static constexpr std::uint32_t kDefaultMaxBounceCount = 8;       ///< 反射の上限の既定（計画の本文。PT3）
         static constexpr std::uint32_t kMaxMaxBounceCount = 64;          ///< 反射の上限の上限（帯のつまみ。試験では 64。計画の問 T26）
+        /// 環境の累積和の float の数（行の条件付きの累積和 6 × 64 × 64、周辺の累積和 6 × 64、全体の和 1。PathTraceEnvironment.hlsli の並び。PT4）
+        static constexpr std::uint32_t kEnvironmentTableCount = 6u * 64u * 64u + 6u * 64u + 1u;
 
         PathTracePass() = default;
         ~PathTracePass() override;
@@ -84,6 +91,10 @@ namespace Engine {
         /// @brief 反射の上限（絵の経路が BSDF で向きを引く回数。1〜kMaxMaxBounceCount。範囲の外は収める。変えたらやり直す。窓の帯の「反射の上限」。PT3）。
         void SetMaxBounceCount(std::uint32_t count);
         [[nodiscard]] std::uint32_t GetMaxBounceCount() const { return m_maxBounceCount; }
+
+        /// @brief 環境の引き方（窓の帯の「環境の引き方」。変えたらやり直す。PT4。計画の問 T32）。
+        void SetEnvironmentSampling(PathTraceEnvironmentSampling sampling);
+        [[nodiscard]] PathTraceEnvironmentSampling GetEnvironmentSampling() const { return m_environmentSampling; }
 
         /// @brief 出す物（窓の帯の「出す物」。変えたらやり直す。計画の問 T10）。
         void SetOutput(PathTraceOutput output);
@@ -122,8 +133,11 @@ namespace Engine {
         /// @brief 蓄積を読み戻しのバッファへ写す命令を記録する（バッファは大きさが変わったときに作り直す）。
         void RecordReadback(RenderContext& context, ViewResources& resources);
         void Reset();
-        /// @brief フレームの光から、パストレースの光（太陽と光の表と、その指紋）を作る（PrepareFrame。PT2）。
+        /// @brief フレームの光から、パストレースの光（太陽と光の表と別名の表と、その指紋）を作る（PrepareFrame。PT2・PT4）。
         void BuildLights(const RenderFrame& frame);
+        /// @brief 環境の累積和を、今の環境のキューブから作る命令を記録する（環境の作った回数が前に作ったときと違うときだけ。PT4）。
+        /// @return 今のキューブの累積和があるか（作れなかったら false）
+        [[nodiscard]] bool UpdateEnvironmentTable(RenderContext& context, std::uint64_t environmentBuildCount);
 
         GraphicsDevice* m_device = nullptr;
         RenderSystem* m_renderSystem = nullptr;
@@ -138,6 +152,10 @@ namespace Engine {
         std::uint32_t m_targetSampleCount = kDefaultTargetSampleCount;
         PathTraceOutput m_output = PathTraceOutput::Image;
         std::uint32_t m_maxBounceCount = kDefaultMaxBounceCount;
+        PathTraceEnvironmentSampling m_environmentSampling = PathTraceEnvironmentSampling::Mis;
+        std::shared_ptr<ComputeShader> m_environmentTableShader;     ///< 環境の累積和を作る計算シェーダー（作れなければ、環境は BSDF のレイだけ。PT4）
+        std::unique_ptr<GpuBuffer> m_environmentTable;               ///< 環境の累積和（float × kEnvironmentTableCount。区切りの外では COMMON）
+        std::optional<std::uint64_t> m_environmentTableBuildCount;   ///< 累積和を作ったときの環境の作った回数（無ければ、まだ作っていない）
         PathTraceEnergyTable m_energyTable; ///< エネルギーの表（Initialize で 1 回作る。PT3）
         bool m_isResetRequested = true;
         std::chrono::steady_clock::time_point m_resetTime;
@@ -152,6 +170,8 @@ namespace Engine {
         Vector3 m_sunToLight;                            ///< 太陽への向き（長さ 1）
         Vector3 m_sunIrradiance;                         ///< 太陽の色 × 強さ × π
         std::uint64_t m_lightFingerprint = 0;            ///< 太陽と光の表のハッシュ
+        std::vector<float> m_lightWeights;               ///< 光の表と同じ並びの、別名の表の重み（毎フレーム使い回す。PT4）
+        std::vector<PathTraceLightAlias> m_lightAliases; ///< 光の表と同じ並びの別名の表（PT4。計画の問 T31）
     };
 } // namespace Engine
 

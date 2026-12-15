@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -19,12 +21,70 @@
 // 2. 囲む球（中心は根元をワールドへ写した点、半径は 型の半径 × 1 本の大きさ × ワールド行列の拡大）が、視錐台の 6 面のどれかの外に丸ごと出ていれば描かない。
 // 3. カメラから球の中心までの距離 − 半径 が、描く距離を超えていれば描かない。
 // 3b. 深度の山（DOD-2 の ⑦。メインの視点で、このフレームの山があるときだけ）で、囲む球が隠れていれば描かない（式は Graphics/HiZOcclusion.h）。
+// 3c. 間引き（型の VegetationThinning。残る割合が 1 より小さい距離だけ）: 1 本の決まった乱れ h（位置から作る 0〜1。HashVegetationInstancePosition）が、
+//     しきい T = 残る割合 × (1 + kVegetationThinningFade) 以上なら描かない。T − h が kVegetationThinningFade より小さい 1 本は、その分だけ縮めて描く
+//     （縮める量を見える列の値の上の 8 ビットに書く。頂点シェーダーが大きさに掛ける。縮めきる 1 本は描かない）。遠ざかると、少しずつ細くなって消える。
 // 4. LOD の段は、カメラから球の中心までの距離が「段を下げる距離」の i 番以上なら i + 1（大きい i が勝つ。距離は小さい順に並べる）。
 // 5. 群は 変種 × LOD の数 + LOD（変種は、型の変種の数 − 1 に収める）。
 
 namespace Engine {
     /// @brief 視錐台の面の数（左・右・下・上・近い・遠い）。
     inline constexpr std::size_t kVegetationFrustumPlaneCount = 6;
+
+    /// @brief 間引きで縮めながら消す幅（残る割合の単位。決まり 3c。VegetationCullCS.hlsl の VEGETATION_THINNING_FADE と同じ）。
+    inline constexpr float kVegetationThinningFade = 0.1f;
+
+    /// @brief 遠くほど本数を減らす間引き（決まり 3c。草のように数の多い型の重さを下げる）。既定は間引かない。
+    struct VegetationThinning final {
+        float m_startDistance = 0.0f; ///< 間引き始める距離（m。カメラから 1 本を包む球の中心まで）
+        float m_endDistance = 0.0f;   ///< 残る割合が m_endKeep になる距離（m。m_startDistance 以下なら、m_startDistance から先は、すぐ m_endKeep）
+        float m_endKeep = 1.0f;       ///< m_endDistance より先に残る割合（0〜1。1 なら間引かない）
+
+        [[nodiscard]] bool operator==(const VegetationThinning&) const = default;
+    };
+
+    /// @brief 間引きの値が置いてよいか（距離は有限で 0 以上、残る割合は 0〜1）。
+    [[nodiscard]] bool IsValidVegetationThinning(const VegetationThinning& thinning);
+
+    /// @brief 距離 distance で残る割合（間引き始める距離までは 1、そこから終わりの距離まで線形に m_endKeep へ。0〜1）。
+    [[nodiscard]] constexpr float ComputeVegetationThinningKeep(const VegetationThinning& thinning, float distance) {
+        const float endKeep = std::clamp(thinning.m_endKeep, 0.0f, 1.0f);
+        if (endKeep >= 1.0f || distance <= thinning.m_startDistance) {
+            return 1.0f;
+        }
+        if (thinning.m_endDistance <= thinning.m_startDistance) {
+            return endKeep;
+        }
+        const float t = std::clamp((distance - thinning.m_startDistance) / (thinning.m_endDistance - thinning.m_startDistance), 0.0f, 1.0f);
+        return 1.0f + (endKeep - 1.0f) * t;
+    }
+
+    /// @brief 32 ビットのハッシュ（PCG の 1 段。VegetationCullCS.hlsl の HashVegetationPcg と同じ）。
+    [[nodiscard]] constexpr std::uint32_t HashVegetationPcg(std::uint32_t value) {
+        const std::uint32_t state = value * 747796405u + 2891336453u;
+        const std::uint32_t word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+        return (word >> 22u) ^ word;
+    }
+
+    /// @brief 1 本の決まった乱れ（位置のビットから作る 0〜1 未満。並びや数が変わっても、同じ場所の 1 本は同じ値。VegetationCullCS.hlsl と同じ式）。
+    [[nodiscard]] constexpr float HashVegetationInstancePosition(const Vector3& position) {
+        std::uint32_t hash = HashVegetationPcg(std::bit_cast<std::uint32_t>(position.x));
+        hash = HashVegetationPcg(hash ^ std::bit_cast<std::uint32_t>(position.z));
+        hash = HashVegetationPcg(hash ^ std::bit_cast<std::uint32_t>(position.y));
+        return static_cast<float>(hash >> 8u) * (1.0f / 16777216.0f);
+    }
+
+    /// @brief 間引きの縮める量（見える列の値の上の 8 ビット。0 = 縮めない、255 = 縮めきる = 描かない）。決まり 3c。
+    /// @param keep 残る割合（ComputeVegetationThinningKeep）
+    /// @param hash 1 本の決まった乱れ（HashVegetationInstancePosition）
+    [[nodiscard]] constexpr std::uint32_t ComputeVegetationThinningShrink(float keep, float hash) {
+        if (keep >= 1.0f) {
+            return 0u;
+        }
+        const float threshold = keep * (1.0f + kVegetationThinningFade);
+        const float size = std::clamp((threshold - hash) / kVegetationThinningFade, 0.0f, 1.0f);
+        return static_cast<std::uint32_t>((1.0f - size) * 255.0f + 0.5f);
+    }
 
     /// @brief カリングの計算シェーダーの定数（b11。VegetationCullCS.hlsl の cbuffer VegetationCullBuffer と同じ並び。どちらかを変えたら、同じコミットでもう一方も直す）。
     struct alignas(16) VegetationCullCB final {
@@ -44,8 +104,12 @@ namespace Engine {
         float g_cullHiZScreenHeight = 0.0f;                                    ///< 山を作った画面の高さ（画素）
         float g_cullHiZNearZ = 0.0f;                                           ///< 近い面のビューの z
         std::uint32_t g_cullHiZMipCount = 0;                                   ///< 山の段の数（0 なら遮蔽で試さない）
+        float g_cullThinStart = 0.0f;                                          ///< 間引き始める距離（決まり 3c）
+        float g_cullThinEnd = 0.0f;                                            ///< 残る割合が g_cullThinKeep になる距離
+        float g_cullThinKeep = 1.0f;                                           ///< 終わりの距離より先に残る割合（1 なら間引かない）
+        float g_cullThinPadding = 0.0f;                                        ///< 16 バイトにそろえる詰め物
     };
-    static_assert(sizeof(VegetationCullCB) == 304, "VegetationCullCB must match VegetationCullBuffer in VegetationCullCS.hlsl.");
+    static_assert(sizeof(VegetationCullCB) == 320, "VegetationCullCB must match VegetationCullBuffer in VegetationCullCS.hlsl.");
 
     /// @brief 1 つの型を、1 つの視点でカリングするための値（TryMakeVegetationCullConstants に渡す）。
     struct VegetationCullDesc final {
@@ -60,6 +124,7 @@ namespace Engine {
         std::uint32_t m_variantCount = 1;
         std::uint32_t m_lodCount = 1;
         std::optional<HiZTestParams> m_hiZ; ///< このフレームの深度の山の試しの値（無ければ遮蔽で試さない。DOD-2 の ⑦）
+        VegetationThinning m_thinning;      ///< 間引き（決まり 3c。既定は間引かない）
     };
 
     /// @brief ビュー × 射影の行列から、視錐台の 6 面（ワールド。並びは 左・右・下・上・近い・遠い）を作る。
@@ -82,8 +147,9 @@ namespace Engine {
 
     /// @brief 1 本のカリングの結果。
     struct VegetationCullResult final {
-        bool m_isVisible = false;  ///< 描くか
-        std::uint32_t m_group = 0; ///< 群（変種 × LOD の数 + LOD。描かないときは 0）
+        bool m_isVisible = false;   ///< 描くか
+        std::uint32_t m_group = 0;  ///< 群（変種 × LOD の数 + LOD。描かないときは 0）
+        std::uint32_t m_shrink = 0; ///< 間引きの縮める量（0〜254。見える列の値の上の 8 ビット。決まり 3c）
     };
 
     /// @brief 1 本をカリングする（計算シェーダーと同じ決まりの、CPU の写し。描画には使わない。式の確かめと、見える数を CPU で数えたい所に使う）。

@@ -38,6 +38,8 @@ namespace Engine {
                 return SelectDebugText(language, "深度", "Depth");
             case DebugTargetViewMode::SingleChannel:
                 return SelectDebugText(language, "1 つの値（R）", "Single channel (R)");
+            case DebugTargetViewMode::MotionVector:
+                return SelectDebugText(language, "動きの向き（RG）", "Motion (RG)");
             }
             return "?";
         }

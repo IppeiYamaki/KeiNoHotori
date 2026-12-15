@@ -49,6 +49,10 @@ namespace Engine {
                                                                  ///< ENGINE_DEBUG_TOOLS のときだけある）
         std::filesystem::path m_projectCodeSourceDirectory;      ///< プロジェクトの窓が木に出す、リポジトリの Source のフォルダ（C++ のコード。ダブルクリックでエディターで開く。
                                                                  ///< 空なら根に出さない。ENGINE_DEBUG_TOOLS のときだけある。9 の段のレーン J）
+        std::filesystem::path m_componentCodeDirectory;          ///< プロジェクトの窓の「作る > C++ の Component」が雛形を書くフォルダ（例: リポジトリの Source/Game/Components。
+                                                                 ///< include の起点は m_projectCodeSourceDirectory。空なら作れない。ENGINE_DEBUG_TOOLS のときだけある。作った物の名前の C4）
+        std::filesystem::path m_componentProjectFile;            ///< その雛形を足す .vcxproj（例: リポジトリの Game.vcxproj。隣の .filters にも足す。空なら作れない。C4）
+        std::string m_componentCategory;                         ///< その雛形の ENGINE_REGISTER_COMPONENT の分類（例: "Game"。空なら作れない。C4）
         bool m_shouldStartPlaying = false;                       ///< 起動のときに再生の状態で始めるか（false なら停止（編集）で始める。Main.cpp が環境変数 FW12_PLAY_ON_START から決める。8c-2b。
                                                                  ///< ENGINE_DEBUG_TOOLS のときだけある。Release はいつも再生）
         bool m_isGpuBasedValidationEnabled = false;              ///< D3D12 の GPU ベースの検証を有効にするか（デバッグレイヤーの上に、GPU 側でバリアと資源の状態とディスクリプタの誤りを

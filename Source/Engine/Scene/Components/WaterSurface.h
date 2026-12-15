@@ -51,7 +51,7 @@ namespace Engine {
         /// @brief ワールドの (x, z) の水面の高さ（CPU の点から。GPU の点のときは SetHeightQuery の関数。無ければ std::nullopt）。
         [[nodiscard]] std::optional<float> FindSurfaceHeight(float x, float z) const;
 
-        /// @brief 見た目（色は見た目の色、各成分 0〜1。透けて見える深さと模様の大きさは 0 より大きく、強さは 0 以上。範囲の外はアサートで止め、置かない）。
+        /// @brief 見た目（色は見た目の色、各成分 0〜1。透けて見える深さ・模様の大きさ・水際の溶け込みの深さは 0 より大きく、強さは 0 以上。範囲の外はアサートで止め、置かない）。
         void SetLook(const WaterLook& look);
         [[nodiscard]] const WaterLook& GetLook() const { return m_look; }
         void SetShallowColor(const Vector3& color);
@@ -68,6 +68,9 @@ namespace Engine {
         [[nodiscard]] float GetFoamStrength() const { return m_look.m_foamStrength; }
         void SetReflectionStrength(float strength);
         [[nodiscard]] float GetReflectionStrength() const { return m_look.m_reflectionStrength; }
+        /// @brief 水際の溶け込みの深さ（m。0.01〜10）。既定 0.05。浅瀬が灰色の板に見える所（Game01 の谷）は広げる（9e2w の w1）。
+        void SetEdgeBlendDepth(float meters);
+        [[nodiscard]] float GetEdgeBlendDepth() const { return m_look.m_edgeBlendDepth; }
 
         void Update(float deltaTime) override;
         void Submit(RenderQueue& queue) const override;

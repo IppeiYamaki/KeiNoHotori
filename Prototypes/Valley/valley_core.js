@@ -79,8 +79,16 @@
         [74, 0.6], [88, 1.3], [101, 0.7], [112, 1.2], [124, 0.8, true], [138, 3.5], [154, 0.7], [167, 1.2], [180, 0.5], [193, 1.4],
         [206, 0.9], [219, 0.6], [232, 1.4], [245, 0.8], [266, 0.6, true], [280, 4.0], [298, 1.2], [312, 1.0],
       ],
-      riffleDepth: 0.3, crossingDepth: 0.15, lipDepth: 0.22, glideDepth: 0.5, landSmooth: 15,
-      canyonPool: { from: 326, depth: 2.6, width: 10 }, // 最後の段の後の、峡谷の深い淵（行き止まり）
+      // 深さ（2026-12-10 のユーザーの頼み「川はもう少し深くできますか？浅すぎて微妙に感じます」で、瀬 0.3 → 0.45 m、平瀬 0.5 → 0.8 m、淵と峡谷の淵 +0.4 m。浅く渡れる所はそのまま。R2）
+      riffleDepth: 0.45, crossingDepth: 0.15, lipDepth: 0.22, glideDepth: 0.8, poolDepthMin: 1.3, poolDepthMax: 2.6, landSmooth: 15,
+      // 岸の下限の形（R1。2026-12-10 のユーザーの頼み「段差で川の方へ行けない。もう少し角度緩めて」）: 川から bankRiseUntil m までは上り、その先は bankFadeSlope で下りる（前は 8〜16 m で急に消え、崖になっていた）。
+      // 落ち口の下では、上の段の水面から下流へ bankRampSlope の傾きで下ろす（前は水面の段と一緒に岸も切り立っていた）
+      bankRiseUntil: 8, bankFadeSlope: 0.5, bankRampSlope: 0.5,
+      // 水際の坂（2026-12-11 のユーザーの答え「この形で直す」）: 森の地面を、水面 + nearStart から nearSlope の傾き（0.51 = 27° ほど）で上がる線より高くしない。
+      // 河原の上端より低くはしない。前は岸の下限（上流の水面 + 0.95）で、水際の 2〜3 m に 1.6〜1.8 m の段（57〜61°）が残り、川へ下りられなかった
+      // 線の起点は、その所の水面（上の段の水面から下ろすと、滝のすぐ下で河原との間にまた段ができた。滝のすぐ横の 2〜3 行は、岸が川に沿って急になる）
+      nearStart: 0.2, nearSlope: 0.51,
+      canyonPool: { from: 326, depth: 3.0, width: 10 }, // 最後の段の後の、峡谷の深い淵（行き止まり）
     },
     // 川の中の大岩（渓流の岩。高さの絵に焼き、valley_rocks.json の channelRocks に書き出す。数と大きさは推測）
     channelRocks: { count: 80, tries: 6000, minR: 0.6, maxR: 1.8, minTop: 0.3, maxTop: 1.3, spacing: 2.5 },
@@ -228,7 +236,7 @@
     out.push(at(S.from, surf, 1.6));
     for (const [z0, drop, isCrossing] of S.steps) {
       const fallsRows = drop >= 3 ? 3 : 1;
-      const poolDepth = clamp(0.9 + drop * 0.35, 0.9, 2.2);
+      const poolDepth = clamp(S.poolDepthMin + drop * 0.35, S.poolDepthMin, S.poolDepthMax);
       out.push(at(z0 - 3, surf, isCrossing ? S.crossingDepth : S.riffleDepth, isCrossing ? 1.1 : 1));
       out.push(at(z0, surf, S.lipDepth, drop >= 3 ? 0.75 : 0.9));
       out.push(at(z0 + fallsRows, surf - drop, poolDepth, 1.05));
@@ -309,7 +317,21 @@
     // 川の近くの森が水面より低くならないようにする、川からの距離あたりの上がり（穏やかな川は前と同じ 0.03。段の渓流は岸が切り立つ）
     const bankRiseAt = (z) => L.stepStream ? lerp(0.03, 0.35, smoothstep(L.stepStream.from, L.stepStream.from + 20, z)) : 0.03;
     // 岸の下限（川の水面 + 0.95 + 上がり × 川からの距離）。段の渓流では、川から 8〜16 m で効かなくする（遠くの森は、ならした高さのまま。段で谷の床ごと段にならないように）
-    const bankFloor = (surf, f, bankRise) => surf + 0.95 + bankRise * f - (L.stepStream ? 60 * smoothstep(8, 16, f) : 0);
+    const SS = L.stepStream;
+    // 水際の坂の上限（段の渓流だけ。e は水際からの距離、gravelTop は河原の上端の高さ）
+    const nearCap = (surf, e, gravelTop) => Math.max(gravelTop, surf + SS.nearStart + SS.nearSlope * e);
+    const bankFloor = (surf, f, bankRise) => SS
+      ? surf + 0.95 + bankRise * Math.min(f, SS.bankRiseUntil) - SS.bankFadeSlope * Math.max(0, f - SS.bankRiseUntil)
+      : surf + 0.95 + bankRise * f;
+    // 岸の下限に使う水面（段の渓流では、上流の水面から下流へ bankRampSlope の傾きで下ろした値と、その所の水面の高い方。R1）
+    const bankSurf = new Float32Array(H);
+    for (let z = 0; z < H; z++) {
+      let m = riverSurf[z];
+      if (SS && z >= SS.from) {
+        for (let k = Math.max(SS.from, z - 12); k < z; k++) { m = Math.max(m, riverSurf[k] - SS.bankRampSlope * (z - k)); }
+      }
+      bankSurf[z] = m;
+    }
 
     // 西岸の森の奥の境目（川岸から）。地図の西の端まで 9 m は残す
     const westReach = (z, edgeX) => clamp(L.westSide.reach + L.westSide.reachWobble * fbm(z * 0.035, 4.3, seed + 61, 3) + 5 * Math.sin(z * 0.17), 10, edgeX - 9);
@@ -360,13 +382,15 @@
               h += L.relief.knoll * fbm(x * 0.035 + 7.3, z * 0.035, seed + 307, 3) * smoothstep(6, 16, f);
               k = KIND.FOREST;
               h += smoothstep(4.5, 2.0, bank) * smoothstep(0, 3, f) * 1.2; // 岸の段（拠点の下など。河原が狭い所ほど高い。急に切り替えると森に段差の線が出る）
-              h = Math.max(h, bankFloor(surf, f, bankRise)); // 岸に近い森が地面の揺らぎで水面より低くならないように（川の水があふれる）
+              h = Math.max(h, bankFloor(bankSurf[z], f, bankRise)); // 岸に近い森が地面の揺らぎで水面より低くならないように（川の水があふれる）
+              if (SS && z >= SS.from) h = Math.min(h, nearCap(surf, e, surf + 1.05)); // 水際の坂（河原の上端は surf + 0.15 + 0.9）
             } else {
               // 西岸の森（起伏のある広葉樹の森）→ 奥の急な斜面と崖（境目は仮）
               const wb = westReach(z, cx - hw - bank) * (1 - canyonT);
               const hill = L.relief.westHill * fbm(x * 0.028 + 3.1, z * 0.028, seed + 53, 3) + 1.2 * fbm(x * 0.08, z * 0.08, seed + 59, 2);
               h = land + 0.95 + 0.075 * f + Math.max(0, hill) + 0.3 * Math.min(0, hill) + n2 * 0.25;
-              h = Math.max(h, bankFloor(surf, f, bankRise)); // 岸に近い森が水面より低くならないように
+              h = Math.max(h, bankFloor(bankSurf[z], f, bankRise)); // 岸に近い森が水面より低くならないように
+              if (SS && z >= SS.from) h = Math.min(h, nearCap(surf, e, surf + 1.05)); // 水際の坂
               k = KIND.FOREST;
               if (f >= wb - L.mountain.foot) { h += mountainRise(L.mountain, f - wb, z, x, seed + 83); if (f >= wb) k = KIND.STEEP; }
             }

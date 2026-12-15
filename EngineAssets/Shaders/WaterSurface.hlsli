@@ -2,6 +2,7 @@
 // 水の高さ場の点（C++ の WaterSample。20 バイト）を StructuredBuffer で読む。値は MaterialBuffer（b2）の欄に詰めて渡す（C++ の WaterPass の MakeWaterConstants と同じ並び）:
 //   g_baseColor.rgb   浅い所の水の色（線形）。g_baseColor.a 透けて見える深さ（m）
 //   g_emissiveColor   深い所の水の色（線形）。g_metallic 反射の強さ。g_roughness 空の反射を使うか（1 なら空、0 なら環境光の色）
+//   g_normalScale     水際の溶け込みの深さ（m。0 より大きい。WaterLook::m_edgeBlendDepth。9e2w の w1）
 //   g_custom[0]       格子の点 (0, 0) の x と z、点の間隔、流れの模様の時間（秒）
 //   g_custom[1]       asuint で、格子の幅、高さ、点の SRV の枡の番号、場面の深度の SRV の枡の番号
 //   g_custom[2]       さざ波の強さ、さざ波の大きさ（m）、泡の強さ、場面の色の写しの SRV の枡の番号（asuint）
@@ -24,6 +25,7 @@ struct WaterSample
 float2 GetWaterGridOrigin() { return g_custom[0].xy; }
 float GetWaterCellSize() { return g_custom[0].z; }
 float GetWaterTime() { return g_custom[0].w; }
+float GetWaterEdgeBlendDepth() { return max(g_normalScale, 0.01f); }
 uint GetWaterGridWidth() { return asuint(g_custom[1].x); }
 uint GetWaterGridHeight() { return asuint(g_custom[1].y); }
 uint GetWaterSamplesIndex() { return asuint(g_custom[1].z); }

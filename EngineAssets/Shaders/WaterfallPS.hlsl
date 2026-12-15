@@ -13,6 +13,8 @@ static const float WATERFALL_REFRACTION = 0.015f;      // 薄い所の屈折の�
 static const float WATERFALL_TOP_FADE = 0.04f;         // 落ち口で薄くする秒
 static const float WATERFALL_EDGE_FADE = 0.18f;        // 横の端で薄くする幅（横の位置の割合）
 static const float WATERFALL_SUN_SHININESS = 60.0f;    // 薄い所のきらめきの鋭さ
+static const float WATERFALL_THIN_THRESHOLD = 0.35f;   // 覆いの濃さ 0 のとき、模様の閾を上げる量（穴が増え、模様の高い所の筋だけが残る）
+static const float WATERFALL_THIN_ALPHA = 0.4f;        // 覆いの濃さ 0 のときの、残った所の濃さの倍率
 
 float LoadWaterfallSceneDepth(int2 pixel)
 {
@@ -67,7 +69,8 @@ float4 main(WaterfallVertexOut In) : SV_TARGET
     // 覆い: 量が多いほど詰まり、下へ行くほど砕けて穴があく（前の層は、もとから砕けている）
     const float breakup = smoothstep(0.3f, 1.0f, In.Fraction);
     const float layerBreak = In.Layer > 0 ? 0.25f : 0.0f;
-    const float threshold = lerp(0.18f, 0.55f, breakup) + layerBreak - amount * 0.25f;
+    const float density = GetWaterfallDensity();
+    const float threshold = lerp(0.18f, 0.55f, breakup) + layerBreak - amount * 0.25f + (1.0f - density) * WATERFALL_THIN_THRESHOLD;
     float coverage = smoothstep(threshold, threshold + 0.22f, pattern);
     // 横の端と落ち口で薄くする（端は模様で揺らす）
     const float edge = 1.0f - abs(In.AcrossRatio);
@@ -76,6 +79,7 @@ float4 main(WaterfallVertexOut In) : SV_TARGET
     // 滝つぼの近くは白い泡の塊（細かい模様のまだら）
     coverage = max(coverage, smoothstep(0.85f, 1.0f, In.Fraction) * smoothstep(0.25f, 0.6f, fine) * 0.85f * edge);
     coverage *= In.Layer > 0 ? 0.6f : 1.0f;
+    coverage *= lerp(WATERFALL_THIN_ALPHA, 1.0f, density); // 覆いの濃さ（1 なら今の見た目のまま）
     if (coverage <= 0.003f)
     {
         discard;

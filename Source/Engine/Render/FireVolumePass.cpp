@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <optional>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "Engine/Graphics/ComputeShader.h"
+#include "Engine/Graphics/FireVolume/FireVolumeBlueNoise.h"
 #include "Engine/Graphics/FireVolume/FireVolumeHeat.h"
 #include "Engine/Graphics/GpuBuffer.h"
 #include "Engine/Graphics/GpuMarkerScope.h"
@@ -57,7 +59,10 @@ namespace Engine {
         constexpr std::uint32_t kRenderSlotScalars = 2;
         constexpr std::uint32_t kRenderSlotOutput = 3;
         constexpr std::uint32_t kRenderSlotHalfDistance = 4;
-        constexpr std::uint32_t kRenderSlotCount = 5;
+        constexpr std::uint32_t kRenderSlotPreviousScalars = 5; ///< 1 つ前の刻みの場（刻みの間を混ぜる）
+        constexpr std::uint32_t kRenderSlotBlueNoise = 6;       ///< 青いノイズの表（StructuredBuffer<float>）
+        constexpr std::uint32_t kRenderSlotCount = 7;
+        static_assert(kRenderSlotCount <= kComputeIndexCount, "the fire volume render shaders use more resource indices than the compute root signature has.");
 
         /// @brief 火の粉の 1 粒（FireVolumeSparksCS の struct FireSpark と同じ並び）と、計算の群のスレッドの数。
         constexpr std::uint32_t kSparkStride = 32;
@@ -215,6 +220,9 @@ namespace Engine {
         }
         m_heatReadback.Finalize();
         m_heatBuffer.reset();
+        m_blueNoiseBuffer.reset();
+        m_hasBlueNoiseCreationFailed = false;
+        m_lastSparkFrameSerial = 0;
         m_heatTarget.reset();
         m_heatShader.reset();
         m_hasHeatCreationFailed = false;
@@ -298,6 +306,17 @@ namespace Engine {
             m_sparkBuffer = GpuBuffer::Create(*m_device, desc, zeros);
             m_hasSparkCreationFailed = m_sparkBuffer == nullptr;
         }
+        // 歩きの始めをずらす青いノイズの表（1 回だけ作る。作れなければ画素の位置の式でずらす。Error は GpuBuffer が出す）
+        if (m_blueNoiseBuffer == nullptr && !m_hasCreationFailed && !m_hasBlueNoiseCreationFailed) {
+            const std::vector<float> noise = MakeFireVolumeBlueNoise();
+            GpuBufferDesc desc;
+            desc.m_kind = GpuBufferKind::Structured;
+            desc.m_elementSize = sizeof(float);
+            desc.m_elementCount = static_cast<std::uint32_t>(noise.size());
+            desc.m_name = L"FireVolume.BlueNoise";
+            m_blueNoiseBuffer = GpuBuffer::Create(*m_device, desc, std::as_bytes(std::span<const float>(noise)));
+            m_hasBlueNoiseCreationFailed = m_blueNoiseBuffer == nullptr;
+        }
         // 深度を読むため、多重サンプルの場面の深度の解決の的を、AO が無くても作ってもらう（E1。2 回目からは何もしない）
         m_sceneTargetPass->RequireDepthResolveTarget();
         for (std::size_t index = 0; index < m_viewTextures.size(); ++index) {
@@ -351,6 +370,7 @@ namespace Engine {
         if (item.m_volumeId != m_activeVolumeId) {
             m_activeVolumeId = item.m_volumeId;
             m_lastStepSerial = 0;
+            m_lastSparkFrameSerial = 0;
             m_needsClear = true;
             m_needsSparkReset = true; // 前の持ち主の火の粉も消す
         }
@@ -368,14 +388,19 @@ namespace Engine {
         if (item.m_stepSerial != m_lastStepSerial && item.m_stepCount > 0 && !m_needsClear) {
             m_lastStepSerial = item.m_stepSerial;
             const FireVolumeStepCB constants = MakeFireVolumeStepCB(item.m_settings, item.m_time);
-            for (std::uint32_t step = 0; step < std::min(item.m_stepCount, kFireVolumeMaxStepsPerFrame); ++step) {
-                RecordStep(context, constants);
+            const std::uint32_t pressureIterations = GetFireVolumePressureIterations(item.m_settings);
+            for (std::uint32_t step = 0; step < std::min(item.m_stepCount, GetFireVolumeMaxStepsPerFrame(item.m_settings)); ++step) {
+                RecordStep(context, constants, pressureIterations);
             }
-            UpdateSparks(context, item);
             didStep = true;
         }
         if (m_needsClear) {
             return;
+        }
+        // 火の粉は、刻みでなくフレームごとに 1 回進める（刻みが 30 回/秒でも、粒がかくつかないように）
+        if (item.m_frameSerial != m_lastSparkFrameSerial) {
+            m_lastSparkFrameSerial = item.m_frameSerial;
+            UpdateSparks(context, item);
         }
         // 熱は、刻みを進めた視点で集める（1 フレーム 1 回。Main で見えず Editor で進んだフレームも、明かりが動く）
         UpdateHeat(context, item, didStep);
@@ -432,13 +457,14 @@ namespace Engine {
     }
 
     void FireVolumePass::UpdateSparks(RenderContext& context, const FireVolumeItem& item) {
-        if (m_sparkBuffer == nullptr || item.m_stepCount == 0) {
+        if (m_sparkBuffer == nullptr || !(item.m_frameSeconds > 0.0f)) {
             return;
         }
         ID3D12PipelineState* const pipelineState = m_pipelineStates->FindOrCreateCompute(*m_sparkShader);
-        // 刻みの数の分の時間を 1 回で進める（火の粉は軽いので、刻みごとに流さない）
-        FireVolumeStepCB constants = MakeFireVolumeStepCB(item.m_settings, item.m_time);
-        constants.g_fireDeltaTime = kFireVolumeStepSeconds * static_cast<float>(std::min(item.m_stepCount, kFireVolumeMaxStepsPerFrame));
+        // このフレームの時間を 1 回で進める（時間は刻みの間も進む値。粒の乱れの種がフレームごとに替わるように）
+        const float renderTime = item.m_time + std::clamp(item.m_stepBlend, 0.0f, 1.0f) * GetFireVolumeStepSeconds(item.m_settings);
+        FireVolumeStepCB constants = MakeFireVolumeStepCB(item.m_settings, renderTime);
+        constants.g_fireDeltaTime = item.m_frameSeconds;
         if (pipelineState == nullptr || !context.BindComputePipeline(pipelineState) ||
             !context.SetComputeConstants(std::as_bytes(std::span<const FireVolumeStepCB>(&constants, 1)))) {
             return;
@@ -540,6 +566,13 @@ namespace Engine {
         constants.g_fireFullSize[1] = targetDesc.m_height;
         constants.g_fireHalfSize[0] = GetFireVolumeHalfExtent(targetDesc.m_width);
         constants.g_fireHalfSize[1] = GetFireVolumeHalfExtent(targetDesc.m_height);
+        // 刻みの間を混ぜる（前の場 m_scalars[1] と今の場 m_scalars[0]）。青いノイズの表が無ければ、画素の位置の式でずらす
+        const bool isBlended = item.m_settings.m_isStepBlended && std::isfinite(item.m_stepBlend);
+        constants.g_fireBlendScalars = isBlended ? 1u : 0u;
+        constants.g_fireStepBlend = isBlended ? std::clamp(item.m_stepBlend, 0.0f, 1.0f) : 1.0f;
+        if (m_blueNoiseBuffer == nullptr) {
+            constants.g_fireBlueNoise = 0;
+        }
         const std::span<const std::byte> constantBytes = std::as_bytes(std::span<const FireVolumeRenderCB>(&constants, 1));
 
         // 1. 深度を 1 サンプルで読める的にする（多重サンプルなら解決する。描く先が深度の的に替わるので、3. で場面の的を置き直す）
@@ -567,11 +600,15 @@ namespace Engine {
             }
             tracker.Transition(textures.m_distance->GetTrackedResource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             tracker.Transition(m_scalars[0]->GetTrackedResource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            tracker.Transition(m_scalars[1]->GetTrackedResource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             tracker.Transition(textures.m_color->GetTrackedResource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
             tracker.Transition(textures.m_halfDistance->GetTrackedResource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
             indices = {};
             indices[kRenderSlotDistance] = textures.m_distance->GetSrvIndex();
             indices[kRenderSlotScalars] = m_scalars[0]->GetSrvIndex();
+            indices[kRenderSlotPreviousScalars] = m_scalars[1]->GetSrvIndex();
+            // 青いノイズの表は COMMON のまま読む（読むだけ。GpuBuffer の決まり）
+            indices[kRenderSlotBlueNoise] = m_blueNoiseBuffer != nullptr ? m_blueNoiseBuffer->GetSrvIndex() : 0u;
             indices[kRenderSlotOutput] = textures.m_color->GetUavIndex();
             indices[kRenderSlotHalfDistance] = textures.m_halfDistance->GetUavIndex();
             context.SetComputeIndices(indices);
@@ -641,7 +678,7 @@ namespace Engine {
         m_needsClear = false;
     }
 
-    void FireVolumePass::RecordStep(RenderContext& context, const FireVolumeStepCB& constants) {
+    void FireVolumePass::RecordStep(RenderContext& context, const FireVolumeStepCB& constants, std::uint32_t pressureIterations) {
         ResourceStateTracker& tracker = context.m_stateTracker;
         const auto toRead = [&tracker](ComputeTexture& texture) { tracker.Transition(texture.GetTrackedResource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE); };
         const auto toWrite = [&tracker](ComputeTexture& texture) { tracker.Transition(texture.GetTrackedResource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS); };
@@ -727,7 +764,7 @@ namespace Engine {
         indices = {};
         indices[kSlotDivergence] = m_divergence->GetSrvIndex();
         indices[kSlotPressure] = m_pressure->GetUavIndex();
-        for (std::uint32_t iteration = 0; iteration < kFireVolumePressureIterations * 2; ++iteration) {
+        for (std::uint32_t iteration = 0; iteration < pressureIterations * 2; ++iteration) {
             indices[kSlotColor] = iteration % 2;
             dispatch(indices);
             tracker.UnorderedAccessBarrier(m_pressure->GetTrackedResource());

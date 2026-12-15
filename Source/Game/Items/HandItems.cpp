@@ -2,9 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <format>
-#include <string_view>
 #include <utility>
 
 #include "Engine/Platform/Window.h"
@@ -17,7 +15,6 @@
 #include "Engine/Scene/Scene.h"
 #include "Engine/Scene/Transform.h"
 #include "Engine/Utility/Math/Quaternion.h"
-#include "Engine/Utility/Logger.h"
 #include "Engine/Utility/Math/Vector3.h"
 #include "Game/Fishing/FishingRod.h"
 #include "Game/Fishing/JournalScreen.h"
@@ -41,21 +38,6 @@ namespace {
     /// @brief 懐中電灯の光の色（少し暖かい白）。強さ・届く距離・角度は FlashlightPresets。
     const Engine::Vector3 kFlashlightColor(1.0f, 0.94f, 0.84f);
 
-    /// @brief 環境変数 G01_FLASHLIGHT から、懐中電灯の光の値を選ぶ（手の確かめの間だけの仮の口。無ければ今の値）。
-    /// @return 選んだ値
-    [[nodiscard]] FlashlightValues ReadFlashlightValues() {
-        char* value = nullptr;
-        std::size_t length = 0;
-        if (_dupenv_s(&value, &length, FlashlightPresets::kVariable) != 0 || value == nullptr) {
-            return FlashlightPresets::kCurrent;
-        }
-        const std::string_view text(value);
-        const FlashlightValues values = FlashlightPresets::Choose(text);
-        ENGINE_LOG_INFO(std::format("HandItems uses the flashlight values for {}={}: intensity {}, range {} m, outer angle {} rad, inner angle {} rad.",
-            FlashlightPresets::kVariable, text, values.m_intensity, values.m_range, values.m_outerAngle, values.m_innerAngle));
-        std::free(value);
-        return values;
-    }
     /// @brief 懐中電灯の持ち位置（カメラの中。右下の手元）。
     const Engine::Vector3 kFlashlightLocal(0.22f, -0.22f, 0.25f);
 
@@ -87,7 +69,7 @@ void HandItems::Setup(std::shared_ptr<Engine::Texture> baseTexture, std::shared_
     light.SetType(Engine::LightType::Spot);
     light.SetColor(kFlashlightColor);
     light.SetIntensity(0.0f);
-    m_flashlightValues = ReadFlashlightValues();
+    m_flashlightValues = FlashlightPresets::kCurrent;
     light.SetRange(m_flashlightValues.m_range);
     light.SetSpotAngle(m_flashlightValues.m_outerAngle);
     light.SetSpotInnerAngle(m_flashlightValues.m_innerAngle);

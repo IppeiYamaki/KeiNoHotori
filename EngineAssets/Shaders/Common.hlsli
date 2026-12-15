@@ -59,6 +59,12 @@ cbuffer FrameBuffer : register(b0)
     float g_vegetationShadowDistance;    // 草木の影の距離（ビューの深さ。最後の 1 割で薄める）
     float3 g_environmentAmbientBoost; // 空から作る環境の光が on のフレームに、環境の拡散へ足す色（雷の明るさ。off のフレームと雷の無いフレームは 0）
     float g_pad30;
+    float4x4 g_previousViewProjection; // 前のフレームの view-projection（モーションベクトル。TAA の t1。前が無いフレームは g_viewProjection と同じ）
+    float4x4 g_motionVectorReprojection; // 今のクリップ空間（NDC と深度、w = 1）→ 前のフレームのクリップ空間（MotionVectorCameraPS が読む）
+    uint g_previousWorldTableIndex;    // 前の world の列（物の表と同じ番号で引く float4x3）を読む生の SRV の枡の番号（MotionVector.hlsli が読む）
+    uint g_previousWorldTableOffset;   // 前の world の列の頭（バイト）。頼まれていないフレームは 0
+    float g_pad35;                     // パディングの名前は、全部の cbuffer で重ねない（次は g_pad38 から）
+    float g_pad36;
 };
 
 // 物の表（DOD-1 の ③）: 描く要求ごとのワールド行列と影を受ける印は、RenderSystem::Draw が 1 フレームに 1 回、アップロードのリングに詰めて書く
@@ -192,7 +198,7 @@ cbuffer MaterialBuffer : register(b2)
     float g_shadeShift;             // MToon の陰の境目のずれ（−1〜1）
     float g_shadeToony;             // MToon の陰の境目の硬さ（0〜1。1 で段）
     float g_indirectLightIntensity; // MToon の環境の光の向きの強さ（0 で上と下の平均、1 で法線の向き）
-    float g_pad24;                  // パディングの名前は、全部の cbuffer で重ねない（次は g_pad35 から）
+    float g_pad24;                  // パディングの名前は、全部の cbuffer で重ねない（次は g_pad38 から）
     float g_pad25;
     // 濡れの見え方（標準の Pbr・Lit・Toon が、物の表の濡れ（LoadObjectWetness）に合わせて掛ける。濡れ 0 の物の色は変わらない。SurfaceWetness.hlsli。濡れの仕組みの wt0）
     float g_wetPorosity;  // 吸い込み（0〜1。暗くなる度合い）
@@ -282,7 +288,7 @@ cbuffer SkyBuffer : register(b7)
     uint g_skyVolumetricCloudsEnabled;   // 体積の雲の種類（0 は使わない、1 は積雲、2 は積乱雲。空の体積の雲の版（SkyVolumetricPS）だけが読む。9e2w の d）
     float2 g_skyVolumetricCloudOffset;   // カメラの水平の位置から、風で流れた分を引いたずれ（km）
     float g_skyCloudLayerDepth;          // 体積の雲の、雲底から雲頂までの厚み（km）
-    float g_pad34;                       // パディングの名前は、全部の cbuffer で重ねない（g_pad31〜g_pad33 は LightBuffer。次は g_pad35 から）
+    float g_pad34;                       // パディングの名前は、全部の cbuffer で重ねない（g_pad31〜g_pad33 は LightBuffer。次は g_pad38 から）
 };
 
 // 点光源とスポット（RenderSystem が、視点ごとに、フレームの始めに書いて置き、PunctualLights.hlsli と LightClusters.hlsli が読む）。光の値そのものは cbuffer に置かず、
@@ -373,6 +379,9 @@ ByteAddressBuffer GetRaytracingGeometryTable() { return ResourceDescriptorHeap[g
 static const uint MESHLET_NO_BUFFER = 0xFFFFFFFF;
 static const uint MESHLET_MAX_VERTICES = 64;
 static const uint MESHLET_MAX_TRIANGLES = 126;
+// g_meshletCullFlags の印（C++ の kMeshletCullFrustum、kMeshletCullCone。ShaderConstants.h）
+static const uint MESHLET_CULL_FRUSTUM = 1;
+static const uint MESHLET_CULL_CONE = 2;
 
 // メッシュシェーダーが引く物（7b）。OutlinePass がメッシュシェーダーで描く要求ごとに 1 回書き、OutlineMS と OutlineSkinnedMS だけが読む（ルートシグネチャの
 // visibility は ALL。MESH にすると、メッシュシェーダーの無い GPU でルートシグネチャを作れない）。番号は GpuDescriptorHeap の枡の番号で、Meshlet.hlsli の Load* が
@@ -382,7 +391,7 @@ cbuffer MeshletBuffer : register(b10)
     uint g_meshletVertexBufferIndex;     // 頂点バッファ（32 バイトの VertexPositionNormalTexture の並び）の生の SRV の枡の番号
     uint g_meshletOutlineScaleIndex;     // 頂点ごとの輪郭線の倍率（float の並び）の生の SRV（倍率を持たない Mesh は MESHLET_NO_BUFFER で、1.0 を読む）
     uint g_meshletOutlineNormalIndex;    // 輪郭線の平均した法線（16 バイトの VertexOutlineNormal の並び）の生の SRV
-    uint g_meshletTableIndex;            // メッシュレットのバッファ（[メッシュレットの表 | 頂点の番号 | 三角形]）の生の SRV
+    uint g_meshletTableIndex;            // メッシュレットのバッファ（[メッシュレットの表 | 頂点の番号 | 三角形 | 境界]）の生の SRV
     uint g_meshletVertexIndexOffset;     // メッシュレットのバッファの中の、頂点の番号の表の頭（バイト）
     uint g_meshletTriangleOffset;        // メッシュレットのバッファの中の、三角形の表の頭（バイト）
     uint g_meshletFirst;                 // 描くサブメッシュの最初のメッシュレットの番号（SV_GroupID に足す）
@@ -391,6 +400,10 @@ cbuffer MeshletBuffer : register(b10)
     uint g_meshletMorphOffsetIndex;      // 頂点モーフの差分を写した UploadRing の生の SRV（差分の無い物は MESHLET_NO_BUFFER で、0 を読む）
     uint g_meshletMorphOffsetByteOffset; // リングの頭からの、差分の列の位置（バイト）
     uint g_meshletMorphOffsetByteSize;   // 差分の列の大きさ（バイト。頂点の数 × 12。Meshlet.hlsli はこの外を 0 にする。差分の無い物は 0）
+    uint g_meshletBoundsOffset;          // メッシュレットのバッファの中の、境界の表（32 バイトの MeshletBounds の並び）の頭（バイト。DOD-2 の ⑩）
+    uint g_meshletCullFlags;             // 増幅シェーダーが塊を捨てる試し（MESHLET_CULL_*。0 なら全部の塊を描く）
+    uint g_meshletOcclusionIndex;        // 遮蔽の試しの値（ModelMeshlet.hlsli の MeshletOcclusion）の、リング（物の表と同じバッファ）の頭からの位置（DOD-2 の ⑪。MESHLET_NO_BUFFER なら試さない）
+    uint g_meshletDebugOffset;           // Debug の塊（ModelMeshlet.hlsli の MeshletDebug。数え札と止めた視点）の、リングの頭からの位置（DOD-2 の ⑫b。無いときは MESHLET_NO_BUFFER）
 };
 
 SamplerState g_LinearWrapSampler : register(s0);

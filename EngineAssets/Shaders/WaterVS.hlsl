@@ -13,7 +13,9 @@ WaterVertexOut main(uint vertexId : SV_VertexID)
     const uint quadX = quad % (width - 1);
     const uint quadZ = quad / (width - 1);
     WaterVertexOut Out = (WaterVertexOut)0;
-    // 枡の 4 隅のどれかに水があれば張る。乾いた隅は、水のある隅の平均の高さ・流れ・泡にする（面が岸の地面にもぐり、地面との交わりで水際がなめらかになる）
+    // 枡の 4 隅のどれかに水があれば張る。乾いた隅は、水のある隅の平均の高さ・流れ・泡にする（面が岸の地面にもぐり、地面との交わりで水際がなめらかになる）。
+    // ただし位置の高さは、その平均と乾いた点の川床の高さ（乾いた点の surfaceHeight）の低い方にする。斜面の下側の乾いた隅を平均の高さに置くと、面が地面から
+    // 浮いて角ばった板に見えるため（9e2w の w1。川床より下へは沈めない。傾きの法線は今までどおり平均の高さで作り、端の反射の向きを変えない）
     const WaterSample corners[4] = { LoadWaterSample(quadX, quadZ), LoadWaterSample(quadX + 1, quadZ), LoadWaterSample(quadX, quadZ + 1), LoadWaterSample(quadX + 1, quadZ + 1) };
     float wetCount = 0.0f;
     float wetHeight = 0.0f;
@@ -39,14 +41,16 @@ WaterVertexOut main(uint vertexId : SV_VertexID)
     const uint column = quadX + corner.x;
     const uint row = quadZ + corner.y;
     WaterSample sample = corners[corner.y * 2 + corner.x];
+    float positionHeight = sample.surfaceHeight;
     if (sample.depth <= 0.0f)
     {
+        positionHeight = min(wetHeight / wetCount, sample.surfaceHeight);
         sample.surfaceHeight = wetHeight / wetCount;
         sample.flow = wetFlow / wetCount;
         sample.foam = wetFoam / wetCount;
     }
     const float cellSize = GetWaterCellSize();
-    const float3 world = float3(GetWaterGridOrigin().x + (float)column * cellSize, sample.surfaceHeight, GetWaterGridOrigin().y + (float)row * cellSize);
+    const float3 world = float3(GetWaterGridOrigin().x + (float)column * cellSize, positionHeight, GetWaterGridOrigin().y + (float)row * cellSize);
     // 傾きの法線（隣の点の高さの差。端と水の無い隣は自分の高さ）
     const uint left = column > 0 ? column - 1 : column;
     const uint right = column + 1 < width ? column + 1 : column;

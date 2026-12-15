@@ -17,12 +17,13 @@
 #include <vector>
 
 namespace Engine {
-    /// @brief コンパイルするシェーダーの種類（ターゲットは vs_6_6、ps_6_6、ms_6_6、cs_6_6。FW12-GPU-007）。
+    /// @brief コンパイルするシェーダーの種類（ターゲットは vs_6_6、ps_6_6、ms_6_6、as_6_6、cs_6_6。FW12-GPU-007）。
     enum class ShaderStage : std::uint8_t {
         Vertex,
         Pixel,
-        Mesh,    ///< メッシュシェーダー（7b。入力の署名は無く、出力は頂点シェーダーと同じく PS とのつなぎで見る）
-        Compute, ///< 計算シェーダー（9e4。標準の計算のルートシグネチャの CS。署名は無く、cbuffer と資源とスレッドの数（[numthreads]）を見る）
+        Mesh,          ///< メッシュシェーダー（7b。入力の署名は無く、出力は頂点シェーダーと同じく PS とのつなぎで見る）
+        Amplification, ///< 増幅シェーダー（DOD-2 の ⑩。メッシュシェーダーの前に塊を選ぶ。署名は無く、cbuffer と資源だけを見る）
+        Compute,       ///< 計算シェーダー（9e4。標準の計算のルートシグネチャの CS。署名は無く、cbuffer と資源とスレッドの数（[numthreads]）を見る）
     };
 
     /// @brief コンパイラーが出した 1 行（誤りか警告。UTF-8）。

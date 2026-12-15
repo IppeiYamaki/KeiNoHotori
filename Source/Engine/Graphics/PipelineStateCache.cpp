@@ -493,6 +493,11 @@ namespace Engine {
             stream.pRootSignature = m_rootSignature;
             // スキンの版は、メッシュシェーダーだけが違う（ピクセルシェーダーは同じ）
             stream.MS = key.m_isSkinned ? key.m_shader->GetSkinnedMeshShaderBytecode() : key.m_shader->GetMeshShaderBytecode();
+            // 増幅シェーダーの版のある Shader（標準の Lit などの、モデルのメッシュシェーダーの道。DOD-2 の ⑩）は、スキンでない鍵の前段に置く（塊を選んで MS を起こす）。
+            // 輪郭線の MS は版が無いので置かない（空のバイトコードは「段なし」）
+            if (!key.m_isSkinned) {
+                stream.AS = key.m_shader->GetAmplificationShaderBytecode();
+            }
             stream.PS = pixelShader;
             stream.BlendState = CD3DX12_BLEND_DESC(MakeBlendDesc(key.m_blend, key.m_isAlphaToCoverage));
             stream.SampleMask = UINT_MAX;
@@ -508,6 +513,12 @@ namespace Engine {
             // ディスクのキャッシュの名前（12）: MS と PS のバイトコードと、鍵の状態と形式
             Fnv1a64 hash;
             hash.AddValue('M');
+            // AS は有る時だけ足す（AS の無い輪郭線の PSO のキャッシュの名前を前と同じに保つ）
+            const D3D12_SHADER_BYTECODE amplificationShader = stream.AS;
+            if (amplificationShader.BytecodeLength > 0) {
+                hash.AddValue('A');
+                AddBytecode(hash, amplificationShader);
+            }
             AddBytecode(hash, stream.MS);
             AddBytecode(hash, pixelShader);
             AddKeyStates(hash, key);
@@ -574,7 +585,7 @@ namespace Engine {
         }
         // デバッグレイヤーの文と PIX に出る名前（Release でも付ける。安い）。多重サンプルの物は終わりに「MSAA<数>x」を、アルファ・トゥ・カバレッジの物は「A2C」も付ける（9aa）
         const std::wstring sampleSuffix = (key.m_sampleCount > 1 ? std::format(L" MSAA{}x", key.m_sampleCount) : std::wstring()) + (key.m_isAlphaToCoverage ? L" A2C" : L"");
-        const std::wstring name = std::format(L"PSO {}{}{} {} {} {}{}{}", key.m_shader->GetWideName(), key.m_isSkinned ? L" Skinned" : L"", key.m_isMeshShader ? L" MS" : L"",
+        const std::wstring name = std::format(L"PSO {}{}{} {} {} {}{}{}", key.m_shader->GetWideName(), key.m_isSkinned ? L" Skinned" : L"", key.m_isMeshShader ? (key.m_isSkinned || !key.m_shader->HasAmplificationShaderVariant() ? L" MS" : L" AS+MS") : L"",
             ToName(key.m_rasterizer), ToName(key.m_depthStencil), ToName(key.m_blend), key.m_isPixelShaderOmitted ? L" NoPS" : (key.m_isRayTracedShadow ? L" RtShadow" : L""), sampleSuffix);
         (void)state->SetName(name.c_str());
         return state;

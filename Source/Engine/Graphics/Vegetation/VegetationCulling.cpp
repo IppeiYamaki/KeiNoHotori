@@ -50,6 +50,11 @@ namespace Engine {
         return planes;
     }
 
+    bool IsValidVegetationThinning(const VegetationThinning& thinning) {
+        return std::isfinite(thinning.m_startDistance) && std::isfinite(thinning.m_endDistance) && thinning.m_startDistance >= 0.0f && thinning.m_endDistance >= 0.0f &&
+               thinning.m_endKeep >= 0.0f && thinning.m_endKeep <= 1.0f;
+    }
+
     std::optional<VegetationCullCB> TryMakeVegetationCullConstants(const VegetationCullDesc& desc) {
         if (!IsFiniteMatrix(desc.m_world)) {
             return std::nullopt;
@@ -71,6 +76,12 @@ namespace Engine {
         constants.g_cullInstanceCapacity = desc.m_instanceCapacity;
         constants.g_cullVariantCount = std::max(desc.m_variantCount, 1u);
         constants.g_cullLodCount = std::clamp(desc.m_lodCount, 1u, kVegetationMaxLodCount);
+        // 間引き（置いてよくない値なら間引かない）
+        if (IsValidVegetationThinning(desc.m_thinning)) {
+            constants.g_cullThinStart = desc.m_thinning.m_startDistance;
+            constants.g_cullThinEnd = desc.m_thinning.m_endDistance;
+            constants.g_cullThinKeep = desc.m_thinning.m_endKeep;
+        }
         if (desc.m_hiZ) {
             constants.g_cullHiZView = desc.m_hiZ->m_view;
             constants.g_cullHiZProjection = Vector4(desc.m_hiZ->m_projectionScaleX, desc.m_hiZ->m_projectionScaleY, desc.m_hiZ->m_depthScale, desc.m_hiZ->m_depthOffset);
@@ -120,6 +131,15 @@ namespace Engine {
                 return {};
             }
         }
+        // 間引き（決まり 3c）
+        std::uint32_t shrink = 0;
+        if (constants.g_cullThinKeep < 1.0f) {
+            const float keep = ComputeVegetationThinningKeep({ constants.g_cullThinStart, constants.g_cullThinEnd, constants.g_cullThinKeep }, distance);
+            shrink = ComputeVegetationThinningShrink(keep, HashVegetationInstancePosition(instance.m_position));
+            if (shrink >= 255u) {
+                return {};
+            }
+        }
         const std::array<float, kVegetationMaxLodCount - 1> lodDistances = { constants.g_cullLodDistances.x, constants.g_cullLodDistances.y, constants.g_cullLodDistances.z };
         // 手で作った定数でも列の外を読まないように、ここでも数を収める（TryMakeVegetationCullConstants は、もう収めてある）
         const std::uint32_t lodCount = std::clamp(constants.g_cullLodCount, 1u, kVegetationMaxLodCount);
@@ -130,6 +150,6 @@ namespace Engine {
             }
         }
         const std::uint32_t variant = std::min(UnpackVegetationInstanceExtras(instance.m_packed).m_variant, std::max(constants.g_cullVariantCount, 1u) - 1);
-        return { true, variant * lodCount + lod };
+        return { true, variant * lodCount + lod, shrink };
     }
 } // namespace Engine

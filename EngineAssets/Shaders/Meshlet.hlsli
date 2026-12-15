@@ -1,4 +1,5 @@
-// メッシュシェーダー（OutlineMS、OutlineSkinnedMS）が、MeshletBuffer（b10。Common.hlsli）の番号で Bindless に引く物の読み方（7b）。
+// メッシュシェーダー（OutlineMS、OutlineSkinnedMS、モデルの道の ModelMS）と増幅シェーダー（ModelAS。DOD-2 の ⑩）が、MeshletBuffer（b10。Common.hlsli）の番号で
+// Bindless に引く物の読み方（7b）。
 // C++ の Meshlets.h（メッシュレットの形）と MeshletResources（バッファと生の SRV）、OutlinePass（b10 に書く）と対応する。
 // どのバッファも ByteAddressBuffer（生の SRV。4 バイトずつ）で、頂点の番号 × 1 つ分のバイトの位置で読む。
 #ifndef ENGINE_MESHLET_HLSLI
@@ -55,6 +56,44 @@ uint3 LoadMeshletTriangle(uint slot)
 // Mesh の頂点（VertexPositionNormalTexture）の位置と法線（モデルの空間。入力アセンブラーの POSITION0 と NORMAL0 と同じ値）
 float3 LoadMeshletVertexPosition(uint vertexIndex) { return asfloat(GetMeshletVertexBuffer().Load3(vertexIndex * MESHLET_VERTEX_STRIDE)); }
 float3 LoadMeshletVertexNormal(uint vertexIndex) { return asfloat(GetMeshletVertexBuffer().Load3(vertexIndex * MESHLET_VERTEX_STRIDE + 12)); }
+// 同じく UV（入力アセンブラーの TEXCOORD0 と同じ値。モデルの道の ModelMS。DOD-2 の ⑩）
+float2 LoadMeshletVertexTexCoord(uint vertexIndex) { return asfloat(GetMeshletVertexBuffer().Load2(vertexIndex * MESHLET_VERTEX_STRIDE + 24)); }
+
+// メッシュレット 1 つの境界（C++ の MeshletBounds（Meshlets.h）と同じ 32 バイト。DOD-2 の ⑨ が作り、⑩ の ModelAS が塊を捨てるのに使う）。モデルの空間
+struct MeshletBounds
+{
+    float3 Center;     // 囲む球の中心
+    float Radius;      // 囲む球の半径
+    float3 ConeApex;   // 法線の錐の頂（ここから見て、全部の三角形が裏を向く向きの錐）
+    float3 ConeAxis;   // 錐の軸（int8 から戻した物。錐の無い塊は 0）
+    float ConeCutoff;  // 錐の切り（dot(normalize(頂 − 目), 軸) がこれ以上なら全部裏。錐の無い塊は 1 で、捨てない）
+};
+
+// 符号付き 8 ビット（127 = 1）を戻す（C++ の UnpackMeshletCone と同じ式）
+float UnpackMeshletSnorm8(uint value)
+{
+    const int signedValue = int(value << 24) >> 24;
+    return float(signedValue) / 127.0f;
+}
+
+// 境界の表の meshletIndex 番目
+MeshletBounds LoadMeshletBounds(uint meshletIndex)
+{
+    const uint address = g_meshletBoundsOffset + meshletIndex * 32;
+    const uint4 first = GetMeshletTable().Load4(address);
+    const uint4 second = GetMeshletTable().Load4(address + 16);
+    MeshletBounds bounds;
+    bounds.Center = asfloat(first.xyz);
+    bounds.Radius = asfloat(first.w);
+    bounds.ConeApex = asfloat(second.xyz);
+    const uint packed = second.w;
+    const float3 axis = float3(UnpackMeshletSnorm8(packed & 0xFF), UnpackMeshletSnorm8((packed >> 8) & 0xFF), UnpackMeshletSnorm8((packed >> 16) & 0xFF));
+    // C++ と同じく長さ 1 に直す（開きは、詰めた軸を直した物に対して作ってある）。錐の無い塊は 0 のまま
+    const float lengthSquared = dot(axis, axis);
+    bounds.ConeAxis = lengthSquared > 0.0f ? axis * rsqrt(lengthSquared) : float3(0.0f, 0.0f, 0.0f);
+    bounds.ConeCutoff = UnpackMeshletSnorm8(packed >> 24);
+    return bounds;
+}
 
 // 頂点ごとの輪郭線の倍率（スロット 1 の OUTLINESCALE0 と同じ値。倍率を持たない Mesh（MESHLET_NO_BUFFER）は、頂点シェーダーの道のストライド 0 の 1.0 と同じく 1.0）
 float LoadMeshletOutlineScale(uint vertexIndex)

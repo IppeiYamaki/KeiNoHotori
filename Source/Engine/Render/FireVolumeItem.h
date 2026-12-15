@@ -17,6 +17,9 @@ namespace Engine {
         std::uint64_t m_stepSerial = 0;   ///< 刻みを進めるたびに増える番号（同じ番号は 2 度計算しない）
         std::uint32_t m_stepCount = 0;    ///< この番号で進める刻みの数
         float m_time = 0.0f;              ///< 進めた時間（秒）
+        float m_stepBlend = 1.0f;         ///< 最後の刻みから次の刻みまでの進み（0〜1。m_settings.m_isStepBlended なら、描く側がこの割合で前と今の場を混ぜる）
+        std::uint64_t m_frameSerial = 0;  ///< Update のたびに増える番号（火の粉は、刻みでなくフレームごとに 1 回進める）
+        float m_frameSeconds = 0.0f;      ///< このフレームの経った時間（秒。火の粉を進める。上限は 1 フレームの最大の刻みの分）
         FireVolumeSliceMode m_sliceMode = FireVolumeSliceMode::None; ///< 断面の表示（Release では None のまま）
         float m_slicePosition = 0.5f;     ///< 断面の奥行きの位置（0〜1）
         std::shared_ptr<FireVolumeHeatFeedback> m_heatFeedback; ///< パスが読み戻した熱を書く先（Component と共有。H4）

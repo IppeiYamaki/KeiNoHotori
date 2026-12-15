@@ -36,7 +36,7 @@ namespace Engine {
         void SetAmount(float amount);
         [[nodiscard]] float GetAmount() const { return m_desc.m_amount; }
 
-        /// @brief 見た目（色は見た目の色、各成分 0〜1。倍率と強さは 0〜kMaxStrength、筋の大きさは 0.1〜kMaxStrength。範囲の外はアサートで止め、置かない）。
+        /// @brief 見た目（色は見た目の色、各成分 0〜1。倍率と強さは 0〜kMaxStrength、筋の大きさは 0.1〜kMaxStrength、覆いの濃さは 0〜1。範囲の外はアサートで止め、置かない）。
         void SetLook(const WaterfallLook& look);
         [[nodiscard]] const WaterfallLook& GetLook() const { return m_look; }
         void SetColor(const Vector3& color);
@@ -49,6 +49,9 @@ namespace Engine {
         [[nodiscard]] float GetSprayStrength() const { return m_look.m_sprayStrength; }
         void SetMistStrength(float strength);
         [[nodiscard]] float GetMistStrength() const { return m_look.m_mistStrength; }
+        /// @brief 幕の覆いの濃さ（0〜1。1 で今の見た目。下げると幕の穴が増えて薄くなり、後ろが透けて筋が残る）。
+        void SetDensity(float density);
+        [[nodiscard]] float GetDensity() const { return m_look.m_density; }
 
         /// @brief 今の値の形（落差が足りないなど、形にならなければ std::nullopt）。
         [[nodiscard]] std::optional<WaterfallShape> ComputeShape() const { return TryComputeWaterfallShape(m_desc); }

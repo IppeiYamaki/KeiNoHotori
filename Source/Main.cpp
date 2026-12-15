@@ -239,6 +239,10 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, [[maybe_unused]] _In_opt_ HINSTANCE
     settings.m_engineAssetSourceDirectory = (executableDirectory / ".." / ".." / ".." / "EngineAssets").lexically_normal();
     // プロジェクトの窓の木の Source（コードをダブルクリックでエディターで開く。9 の段のレーン J）
     settings.m_projectCodeSourceDirectory = (executableDirectory / ".." / ".." / ".." / "Source").lexically_normal();
+    // プロジェクトの窓の「作る > C++ の Component」（作った物の名前の C4）: 雛形は Source/Game/Components に書き、Game.vcxproj に足す。分類は "Game"
+    settings.m_componentCodeDirectory = (executableDirectory / ".." / ".." / ".." / "Source" / "Game" / "Components").lexically_normal();
+    settings.m_componentProjectFile = (executableDirectory / ".." / ".." / ".." / "Game.vcxproj").lexically_normal();
+    settings.m_componentCategory = "Game";
 #endif
 
     Engine::Application application;

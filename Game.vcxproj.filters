@@ -371,6 +371,9 @@
     <ClInclude Include="Source\Game\River\ForestBarkTextures.h">
       <Filter>Source\Game\River</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Game\River\RiverCrossings.h">
+      <Filter>Source\Game\River</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Game\River\ValleyForest.h">
       <Filter>Source\Game\River</Filter>
     </ClInclude>

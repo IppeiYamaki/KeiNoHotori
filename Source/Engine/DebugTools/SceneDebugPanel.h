@@ -3,7 +3,9 @@
 #if ENGINE_DEBUG_TOOLS
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <utility>
 #include <functional>
@@ -13,6 +15,7 @@
 
 #include "Engine/DebugTools/EditorObjectState.h"
 #include "Engine/DebugTools/FieldInspector.h"
+#include "Engine/DebugTools/MaterialEditRecorder.h"
 #include "Engine/DebugTools/SceneEditOperations.h"
 #include "Engine/DebugTools/TransformGizmo.h"
 #include "Engine/Scene/GameObjectHandle.h"
@@ -128,13 +131,63 @@ namespace Engine {
         [[nodiscard]] GameObjectHandle GetSelected() const { return m_selected; }
 
         /// @brief GameObject を選ぶ（空の Handle なら、選ぶのをやめる。複数選びもやめる）。プロジェクトの窓の「場面に置く」が、置いた物を選ぶのに使う（9m7）。
+        /// @note  インスペクターが Material の資産を出していれば、物に戻す（後に選んだ方を出す。M1）。
         void Select(GameObjectHandle handle) {
+            ClearInspectedAsset();
             m_selected = handle;
             m_selection.clear();
             if (handle != GameObjectHandle{}) {
                 m_selection.push_back(handle);
             }
         }
+
+        /// @brief プロジェクトの窓で選んだ Material の資産を、インスペクターに出す（後に選んだ方を出す。Unity と同じ。Material の資産をインスペクターで直す M1）。
+        ///        階層の選びはやめる（消す・複製などのキーが、見えていない物に効かないように）。階層の行・Scene の窓で物を選ぶ（同じ物を押し直しても）と、物に戻る。
+        ///        場面を切り替えても出したまま。
+        /// @param path     Game の Assets からの相対パス
+        /// @param material 読んだ物（AssetManager::LoadMaterial。読めなければ nullptr で、インスペクターに読めないと出す）。出している間は持つので、
+        ///                 生きている Material の資産になり、閉じる時と場面の切り替えの確かめ・▷ □ の戻しがそのまま効く
+        void InspectMaterialAsset(std::filesystem::path path, std::shared_ptr<Material> material);
+
+        /// @brief Material の資産を出すのをやめる（持っていた Material を手放す。出していなければ何もしない）。
+        void ClearInspectedAsset() {
+            m_inspectedMaterialPath.reset();
+            m_inspectedMaterial.reset();
+            m_isInspectedMaterialEditing = false;
+        }
+
+        /// @brief インスペクターに出している Material の資産（出していないか、読めなければ nullptr）。
+        [[nodiscard]] const std::shared_ptr<Material>& GetInspectedMaterial() const { return m_inspectedMaterial; }
+
+        /// @brief 出している Material の資産の様子（Application が Show の前に置く。M2・M3）。
+        struct InspectedMaterialState final {
+            bool m_isUnsaved = false; ///< ファイルと違う（頭の *）
+            bool m_canSave = false;   ///< 「保存」を押せる（停止の間で、書ける）
+            bool m_isPlaying = false; ///< 再生か一時停止の間（「再生中に直した値は □ で戻る」を出す。計画の問 3 の A）
+            bool m_isBlocked = false; ///< □ で戻せなかった Material（E2 の R5。「Material の確かめを開く」を出す）
+        };
+        void SetInspectedMaterialState(const InspectedMaterialState& state) {
+            m_isInspectedMaterialUnsaved = state.m_isUnsaved;
+            m_canSaveInspectedMaterial = state.m_canSave;
+            m_isInspectedMaterialPlaying = state.m_isPlaying;
+            m_isInspectedMaterialBlocked = state.m_isBlocked;
+        }
+
+        /// @brief インスペクターの欄で、出している Material の資産を直し終えたか・値を置いたか（読むと消える。Application が保存していない印を比べ直す。M2）。
+        [[nodiscard]] bool ConsumeInspectedMaterialEdited() { return std::exchange(m_isInspectedMaterialEdited, false); }
+
+        /// @brief インスペクターの「保存」が押されたか（読むと消える。Application が SceneFileCommands::SaveMaterialAsset で書く。M2）。
+        [[nodiscard]] bool ConsumeMaterialSaveRequest() { return std::exchange(m_isMaterialSaveRequested, false); }
+
+        /// @brief インスペクターの「Material の確かめを開く」が押されたか（読むと消える。Application が SceneFileCommands::OpenKeptEditsWindow を呼ぶ。M3）。
+        [[nodiscard]] bool ConsumeMaterialCheckRequest() { return std::exchange(m_isMaterialCheckRequested, false); }
+
+        /// @brief インスペクターの「ファイルから読み直す」が押されたか（保存していない値があれば確かめた後。読むと消える。Application が
+        ///        SceneFileCommands::ReloadMaterialAsset で読み直し、元に戻す命令を積む。M4）。
+        [[nodiscard]] bool ConsumeMaterialReloadRequest() { return std::exchange(m_isMaterialReloadRequested, false); }
+
+        /// @brief インスペクターが Material の資産を出しているか。
+        [[nodiscard]] bool IsInspectingAsset() const { return m_inspectedMaterialPath.has_value(); }
 
         /// @brief 階層で選んでいる物の全部（Ctrl と Shift のクリックで複数。主の物 GetSelected を含む。古い Handle も入りうる。エンジン化の E3 ⑤）。
         [[nodiscard]] const std::vector<GameObjectHandle>& GetSelection() const { return m_selection; }
@@ -251,6 +304,9 @@ namespace Engine {
         /// @brief インスペクターの窓（選んだ GameObject の有効、Transform、Component の一覧）。
         void ShowInspectorWindow(const Scene* scene, GameObject* selected, DebugLanguage language);
 
+        /// @brief インスペクターに、出している Material の資産の頭（名前と保存していない印、パス、保存のボタン、使っている物の数）と値の欄を出す（M1・M2）。
+        void ShowMaterialAssetInspector(const Scene* scene, DebugLanguage language);
+
         /// @brief ギズモの切り替えの 1 行（移動・回転・大きさのラジオボタンと、ローカルの軸のチェック。大きさのときはチェックを灰色にする。値は道具の値に書く。8c-2c）。
         void ShowGizmoToolbar(DebugLanguage language);
 
@@ -331,6 +387,25 @@ namespace Engine {
         ///        描画の要求が借りている間は手放されない。エンジン化の E2 ③）
         std::unique_ptr<SceneFieldReferences> m_inspectorReferences;
         const Scene* m_inspectorReferencesScene = nullptr; ///< m_inspectorReferences の Scene（比べるだけ）
+        std::optional<std::filesystem::path> m_inspectedMaterialPath; ///< インスペクターに出している Material の資産の、Assets からの相対パス（無ければ物を出す。M1）
+        std::shared_ptr<Material> m_inspectedMaterial;                ///< その物（出している間は持つ。読めなければ nullptr）
+        std::size_t m_inspectedMaterialUsers = 0;                     ///< 今の場面の中の、使っている物の数（CountMaterialAssetUsers）
+        double m_inspectedMaterialCountTime = -1.0;                   ///< 数えた時（ImGui::GetTime。負なら次に数える）
+        const Scene* m_inspectedMaterialCountScene = nullptr;         ///< 数えた場面（替わったら数え直す。比べるだけ）
+        bool m_isInspectedMaterialUnsaved = false;                    ///< 出している Material が、ファイルと違うか（SetInspectedMaterialState。M2）
+        bool m_canSaveInspectedMaterial = false;                      ///< 「保存」を押せるか（停止の間で、書ける。M2）
+        bool m_isMaterialSaveRequested = false;                       ///< 「保存」が押された（ConsumeMaterialSaveRequest）
+        bool m_isInspectedMaterialPlaying = false;                    ///< 再生の間か（SetInspectedMaterialState。M3）
+        bool m_isInspectedMaterialBlocked = false;                    ///< □ で戻せなかった Material か（SetInspectedMaterialState。M3）
+        bool m_isMaterialCheckRequested = false;                      ///< 「Material の確かめを開く」が押された（ConsumeMaterialCheckRequest。M3）
+        bool m_isMaterialReloadRequested = false;                     ///< 「ファイルから読み直す」が押された（ConsumeMaterialReloadRequest。M4）
+        bool m_shouldOpenMaterialReloadConfirm = false;               ///< 次のフレームに、読み直しの確かめを開く（M4）
+        MaterialEditRecorder m_materialEdits;                         ///< 資産の Material の値の、直す前の写し（元に戻す命令にする。M3）
+        AssetManager* m_materialEditAssets = nullptr;                 ///< 写しに使う AssetManager（借用。インスペクターを出すフレームに置く）
+        bool m_isInspectedMaterialEditing = false;                    ///< 出している Material の欄を直している途中か（離したら直し終えた印にする）
+        bool m_isInspectedMaterialEdited = false;                     ///< 直し終えたか・置いたか（ConsumeInspectedMaterialEdited）
+        bool m_isPendingDropOnMaterial = false;                       ///< 引っ張って置いた値の持ち主が、出している Material か（M2）
+        std::weak_ptr<Material> m_pendingDropMaterial;                ///< その Material（入れる時に、まだ出している物かを比べる）
         bool m_isSceneEdited = false; ///< インスペクターの欄で直したか（ConsumeSceneEdited）
         mutable std::optional<GameObjectHandle> m_prefabSaveRequest; ///< 「プレハブとして保存」を選んだ物（TakePrefabSaveRequest）
         mutable std::optional<SceneEditRequest> m_editRequest; ///< 場面の物の操作の頼み（TakeEditRequest。エンジン化の E3 ①）

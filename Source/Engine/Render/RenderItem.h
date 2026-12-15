@@ -31,6 +31,9 @@ namespace Engine {
         std::uint32_t m_subMeshIndex = 0; ///< 描く範囲（Mesh::GetSubMeshes の番号）
         const Material* m_material = nullptr;
         Matrix m_world;
+        /// 前のフレームのワールド行列（モーションベクトル。TAA の t1。MeshRenderer::Submit が入れる。前が無ければ m_world と同じ）。m_hasPreviousWorld が false なら読まない
+        Matrix m_previousWorld;
+        bool m_hasPreviousWorld = false; ///< m_previousWorld を入れたか（false の要求は、前のフレームも m_world として、カメラの動きだけの速度にする）
         /// スキンの行（骨 1 本に float4 の 3 行。借用。空ならスキンしない。数は Mesh の骨の数 × 3（RenderQueue::Submit がアサートで確かめる））。
         /// 積んだ Component が、そのフレームの Draw まで持っている前提（Mesh と Material と同じ）
         std::span<const Vector4> m_skinRows;

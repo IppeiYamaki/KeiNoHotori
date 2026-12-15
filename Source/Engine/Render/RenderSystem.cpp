@@ -128,98 +128,105 @@ namespace Engine {
             const char* m_rayTracedShadowPixelShader;                       ///< レイの影の版のピクセルのシェーダーの .cso（nullptr ならレイの影の版は無い。7c）
             const char* m_meshShader;                                       ///< メッシュシェーダーの版の .cso（nullptr なら版は無い。7b）
             const char* m_skinnedMeshShader;                                ///< スキンのメッシュシェーダーの版の .cso（同じ）
+            const char* m_amplificationShader;                              ///< 増幅シェーダーの版の .cso（nullptr なら版は無い。メッシュシェーダーの版と組。DOD-2 の ⑩）
         };
 
         /// @brief 標準のシェーダーの表（並びは StandardShader と同じ。同じ頂点のシェーダーの .cso を複数の行で使ってよい）。スキンの版の入力は、それぞれの入力に、
         ///        スロット 2 の骨の番号と重み（BLENDINDICES、BLENDWEIGHT。Mesh::BindSkinWeights で置く）と、スロット 3 の頂点モーフの差分（MORPHOFFSET。
         ///        差分の無い物には 0）を足したもの。
         constexpr std::array<StandardShaderEntry, static_cast<std::size_t>(StandardShader::Count)> kStandardShaders = { {
+            // Lit・Toon・Unlit・Pbr・MToon のメッシュシェーダーの版は、モデルの道の ModelMS（LitVS と同じ出力）と増幅シェーダーの ModelAS（塊を視錐台と法線の錐で選ぶ）。
+            // 不透明でスキンの無い物を、設定 graphics.meshShaderPath が on のときに RenderItemDrawer が使う（DOD-2 の ⑩。スキンのメッシュシェーダーの版は持たない）。
             // Lit: 入力は VertexPositionNormalTexture。スキンの版は LitSkinnedVS（描く部品が、スキンの要求で使う）。レイの影の版は LitRtShadowPS
             // （Toon は ToonRtShadowPS。影だけを RayQuery で問い合わせる。DXR の段 1.1 以上の GPU で、影の方式が RayTraced のときに描く部品が使う。7c）。
             // Toon と Unlit と Pbr は Lit の頂点のシェーダー（LitVS とスキンの版の LitSkinnedVS）を使い、ピクセルのシェーダーだけを替える（頂点の形も Lit と同じ）。
             // Pbr のレイの影の版は PbrRtShadowPS（9e1b）
-            { StandardShader::Lit, "Lit", "LitVS.cso", "LitPS.cso", VertexPositionNormalTexture::kInputLayout, "LitSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, "LitRtShadowPS.cso", nullptr, nullptr },
-            { StandardShader::Toon, "Toon", "LitVS.cso", "ToonPS.cso", VertexPositionNormalTexture::kInputLayout, "LitSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, "ToonRtShadowPS.cso", nullptr, nullptr },
-            { StandardShader::Unlit, "Unlit", "LitVS.cso", "UnlitPS.cso", VertexPositionNormalTexture::kInputLayout, "LitSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, nullptr, nullptr, nullptr },
-            { StandardShader::Pbr, "Pbr", "LitVS.cso", "PbrPS.cso", VertexPositionNormalTexture::kInputLayout, "LitSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, "PbrRtShadowPS.cso", nullptr, nullptr },
-            // Terrain: 地形の層の塗り分け（9e2n）。スキンの版は持たない（地形の塊だけに使う）
-            { StandardShader::Terrain, "Terrain", "LitVS.cso", "TerrainPS.cso", VertexPositionNormalTexture::kInputLayout, nullptr, {}, "TerrainRtShadowPS.cso", nullptr, nullptr },
+            { StandardShader::Lit, "Lit", "LitVS.cso", "LitPS.cso", VertexPositionNormalTexture::kInputLayout, "LitSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, "LitRtShadowPS.cso", "ModelMS.cso", nullptr, "ModelAS.cso" },
+            { StandardShader::Toon, "Toon", "LitVS.cso", "ToonPS.cso", VertexPositionNormalTexture::kInputLayout, "LitSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, "ToonRtShadowPS.cso", "ModelMS.cso", nullptr, "ModelAS.cso" },
+            { StandardShader::Unlit, "Unlit", "LitVS.cso", "UnlitPS.cso", VertexPositionNormalTexture::kInputLayout, "LitSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, nullptr, "ModelMS.cso", nullptr, "ModelAS.cso" },
+            { StandardShader::Pbr, "Pbr", "LitVS.cso", "PbrPS.cso", VertexPositionNormalTexture::kInputLayout, "LitSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, "PbrRtShadowPS.cso", "ModelMS.cso", nullptr, "ModelAS.cso" },
+            // Terrain: 地形の層の塗り分け（9e2n）。スキンの版は持たない（地形の塊だけに使う）。メッシュシェーダーの道（DOD-2 の ⑩c）は Lit と同じ ModelAS + ModelMS（出力が LitVS と同じ）
+            { StandardShader::Terrain, "Terrain", "LitVS.cso", "TerrainPS.cso", VertexPositionNormalTexture::kInputLayout, nullptr, {}, "TerrainRtShadowPS.cso", "ModelMS.cso", nullptr, "ModelAS.cso" },
             // MToon: VRM の MToon（9m4）。頂点のシェーダーは Lit と同じ。レイの影の版は MToonRtShadowPS
-            { StandardShader::MToon, "MToon", "LitVS.cso", "MToonPS.cso", VertexPositionNormalTexture::kInputLayout, "LitSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, "MToonRtShadowPS.cso", nullptr, nullptr },
+            { StandardShader::MToon, "MToon", "LitVS.cso", "MToonPS.cso", VertexPositionNormalTexture::kInputLayout, "LitSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, "MToonRtShadowPS.cso", "ModelMS.cso", nullptr, "ModelAS.cso" },
             // Outline: 入力は、スロット 0 の VertexPositionNormalTexture と、スロット 1 の頂点ごとの輪郭線の倍率（OUTLINESCALE。Mesh::BindOutlineScales で
             // 置く）と、スロット 4 の輪郭線の平均した法線（OUTLINENORMAL。Mesh::BindOutlineNormals で置く）。VS は位置、法線、倍率、輪郭線用の法線を読む。
             // スキンの版は OutlineSkinnedVS。メッシュシェーダーの版は OutlineMS とスキンの OutlineSkinnedMS（同じ殻を、入力アセンブラーを使わずにメッシュレットから作る。
             // メッシュシェーダーの段 1 以上の GPU で、Material の輪郭線の技法が MeshShader のときに OutlinePass が使う。無い GPU でも読む（バイトコードを持つだけ）。7b）
-            { StandardShader::Outline, "Outline", "OutlineVS.cso", "OutlinePS.cso", kOutlineInputLayout, "OutlineSkinnedVS.cso", kOutlineSkinnedInputLayout, nullptr, "OutlineMS.cso", "OutlineSkinnedMS.cso" },
+            { StandardShader::Outline, "Outline", "OutlineVS.cso", "OutlinePS.cso", kOutlineInputLayout, "OutlineSkinnedVS.cso", kOutlineSkinnedInputLayout, nullptr, "OutlineMS.cso", "OutlineSkinnedMS.cso", nullptr },
             // Shadow: 入力は VertexPositionNormalTexture（VS は位置と UV だけを読む）。PS（ShadowCutoutPS）は切り抜きの物だけに使い、ほかの物は PS を置かない PSO で描く。
             // スキンの版は ShadowSkinnedVS（入力は Lit のスキンの版と同じ）
-            { StandardShader::Shadow, "Shadow", "ShadowVS.cso", "ShadowCutoutPS.cso", VertexPositionNormalTexture::kInputLayout, "ShadowSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, nullptr, nullptr, nullptr },
+            { StandardShader::Shadow, "Shadow", "ShadowVS.cso", "ShadowCutoutPS.cso", VertexPositionNormalTexture::kInputLayout, "ShadowSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, nullptr, "ShadowMS.cso", nullptr, "ShadowAS.cso" },
             // Particle: 入力は、スロット 0 の粒ごとの頂点（ParticleInstance。D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA）だけで、板の 4 つの角は SV_VertexID から作る
-            { StandardShader::Particle, "Particle", "ParticleVS.cso", "ParticlePS.cso", kParticleInputLayout, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::Particle, "Particle", "ParticleVS.cso", "ParticlePS.cso", kParticleInputLayout, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // Sky: 頂点のシェーダーは入力の無い SkyVS（SV_VertexID で全画面の三角形を遠い面に作る）で、入力レイアウトを持たない
-            { StandardShader::Sky, "Sky", "SkyVS.cso", "SkyPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::Sky, "Sky", "SkyVS.cso", "SkyPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // Vegetation: 頂点のシェーダーは VegetationVS（入力は VertexPositionNormalTexture と SV_InstanceID。出力は Lit と同じ）で、ピクセルのシェーダーは Pbr の物を
             // そのまま使う（レイの影の版も Pbr の物。草木は影を受ける）。スキンの版は無い（9e2n）
-            { StandardShader::Vegetation, "Vegetation", "VegetationVS.cso", "PbrPS.cso", VertexPositionNormalTexture::kInputLayout, nullptr, {}, "PbrRtShadowPS.cso", nullptr, nullptr },
+            { StandardShader::Vegetation, "Vegetation", "VegetationVS.cso", "PbrPS.cso", VertexPositionNormalTexture::kInputLayout, nullptr, {}, "PbrRtShadowPS.cso", nullptr, nullptr, nullptr },
             // VegetationShadow: 草木の影（b③）。頂点のシェーダーは VegetationShadowVS（入力は Vegetation と同じ）、PS は Shadow と同じ ShadowCutoutPS
             { StandardShader::VegetationShadow, "VegetationShadow", "VegetationShadowVS.cso", "ShadowCutoutPS.cso", VertexPositionNormalTexture::kInputLayout, nullptr, {}, nullptr, nullptr,
-                nullptr },
+                nullptr, nullptr },
             // VegetationTree / VegetationTreeShadow: 木の版（b③ の風）。頂点のシェーダーは VegetationTreeVS / VegetationTreeShadowVS（入力はスロット 5 の風の重みを足した
             // kVegetationTreeInputLayout）。PS は Vegetation / VegetationShadow と同じ物
-            { StandardShader::VegetationTree, "VegetationTree", "VegetationTreeVS.cso", "PbrPS.cso", kVegetationTreeInputLayout, nullptr, {}, "PbrRtShadowPS.cso", nullptr, nullptr },
+            { StandardShader::VegetationTree, "VegetationTree", "VegetationTreeVS.cso", "PbrPS.cso", kVegetationTreeInputLayout, nullptr, {}, "PbrRtShadowPS.cso", nullptr, nullptr, nullptr },
             { StandardShader::VegetationTreeShadow, "VegetationTreeShadow", "VegetationTreeShadowVS.cso", "ShadowCutoutPS.cso", kVegetationTreeInputLayout, nullptr, {}, nullptr,
-                nullptr, nullptr },
+                nullptr, nullptr, nullptr },
             // Sprite: 入力は、スロット 0 の四角ごとの頂点（SpriteInstance。D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA）だけで、四角の 4 つの角は SV_VertexID で選ぶ
-            { StandardShader::Sprite, "Sprite", "SpriteVS.cso", "SpritePS.cso", kSpriteInputLayout, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::Sprite, "Sprite", "SpriteVS.cso", "SpritePS.cso", kSpriteInputLayout, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // SpriteText: 頂点のシェーダーと入力は Sprite と同じで、ピクセルのシェーダーが字のアトラスの SDF を読む
-            { StandardShader::SpriteText, "SpriteText", "SpriteVS.cso", "SpriteTextPS.cso", kSpriteInputLayout, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::SpriteText, "SpriteText", "SpriteVS.cso", "SpriteTextPS.cso", kSpriteInputLayout, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // WorldText: 頂点のシェーダーと入力は Sprite と同じで、ピクセルのシェーダーが場面の深度と比べて物の陰を捨てる（3D 空間の字。WorldTextPass）
-            { StandardShader::WorldText, "WorldText", "SpriteVS.cso", "WorldTextPS.cso", kSpriteInputLayout, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::WorldText, "WorldText", "SpriteVS.cso", "WorldTextPS.cso", kSpriteInputLayout, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // ポストエフェクト: どれも FullScreenVS（入力レイアウトなし。SV_VertexID から全画面の三角形を作る）。スキンの版は無い
-            { StandardShader::BloomPrefilter, "BloomPrefilter", "FullScreenVS.cso", "BloomPrefilterPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
-            { StandardShader::BloomDownsample, "BloomDownsample", "FullScreenVS.cso", "BloomDownsamplePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
-            { StandardShader::BloomUpsample, "BloomUpsample", "FullScreenVS.cso", "BloomUpsamplePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
-            { StandardShader::PostEffectComposite, "PostEffectComposite", "FullScreenVS.cso", "PostEffectCompositePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
-            { StandardShader::Fxaa, "Fxaa", "FullScreenVS.cso", "FxaaPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::BloomPrefilter, "BloomPrefilter", "FullScreenVS.cso", "BloomPrefilterPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            { StandardShader::BloomDownsample, "BloomDownsample", "FullScreenVS.cso", "BloomDownsamplePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            { StandardShader::BloomUpsample, "BloomUpsample", "FullScreenVS.cso", "BloomUpsamplePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            { StandardShader::PostEffectComposite, "PostEffectComposite", "FullScreenVS.cso", "PostEffectCompositePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            { StandardShader::Fxaa, "Fxaa", "FullScreenVS.cso", "FxaaPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 遮蔽（AO）を場面の色に掛ける全画面の三角形（AmbientOcclusionPass。7c-2）。レイ生成とミスのライブラリ（lib_6_6）とぼかしの計算シェーダー（cs_6_6）は
             // 表に入れない（パスが自分で読み、F5 の読み直しには入れない）
-            { StandardShader::AmbientOcclusion, "AmbientOcclusion", "FullScreenVS.cso", "AmbientOcclusionApplyPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::AmbientOcclusion, "AmbientOcclusion", "FullScreenVS.cso", "AmbientOcclusionApplyPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 多重サンプル（MSAA）の場面の的を 1 サンプルへ解決する全画面の三角形（SceneTargetPass。9aa）。色は画面に出る色に合わせて平均し、深度はサンプル 0 を SV_Depth で写す
-            { StandardShader::MsaaResolve, "MsaaResolve", "FullScreenVS.cso", "MsaaResolvePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
-            { StandardShader::MsaaDepthResolve, "MsaaDepthResolve", "FullScreenVS.cso", "MsaaDepthResolvePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
-            { StandardShader::DebugLine, "DebugLine", "DebugLineVS.cso", "DebugLinePS.cso", VertexPositionColor::kInputLayout, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::MsaaResolve, "MsaaResolve", "FullScreenVS.cso", "MsaaResolvePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            { StandardShader::MsaaDepthResolve, "MsaaDepthResolve", "FullScreenVS.cso", "MsaaDepthResolvePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            { StandardShader::DebugLine, "DebugLine", "DebugLineVS.cso", "DebugLinePS.cso", VertexPositionColor::kInputLayout, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 途中の的を表示用の的へ写す全画面の三角形（DebugTargetViewPass。Debug だけが描くが、表の行はどの構成にも置く。9e1 の a⑤）
-            { StandardShader::DebugTargetView, "DebugTargetView", "FullScreenVS.cso", "DebugTargetViewPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::DebugTargetView, "DebugTargetView", "FullScreenVS.cso", "DebugTargetViewPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 物の番号の的（EditorPickPass と EditorSelectionOutlinePass。Debug だけが描くが、表の行はどの構成にも置く。入力は Lit と同じ頂点で、VS は位置と UV だけを読む。
             // スキンの版は EditorPickSkinnedVS（入力は Lit のスキンの版と同じ。レーン E）
-            { StandardShader::EditorPick, "EditorPick", "EditorPickVS.cso", "EditorPickPS.cso", VertexPositionNormalTexture::kInputLayout, "EditorPickSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, nullptr, nullptr, nullptr },
+            { StandardShader::EditorPick, "EditorPick", "EditorPickVS.cso", "EditorPickPS.cso", VertexPositionNormalTexture::kInputLayout, "EditorPickSkinnedVS.cso", kSkinnedPositionNormalTextureInputLayout, nullptr, nullptr, nullptr, nullptr },
             // 選んだ物の縁を塗る全画面の三角形（EditorSelectionOutlinePass。Debug だけが描くが、表の行はどの構成にも置く。レーン E）
-            { StandardShader::EditorSelectionOutline, "EditorSelectionOutline", "FullScreenVS.cso", "EditorSelectionOutlinePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::EditorSelectionOutline, "EditorSelectionOutline", "FullScreenVS.cso", "EditorSelectionOutlinePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 霞を不透明の物に掛ける全画面の三角形（AtmospherePass。2 つの出力で混ぜる。9e2w の a⑤）。PSO は、空が on で霞を掛ける最初のフレームに作る
-            { StandardShader::AtmosphereHaze, "AtmosphereHaze", "FullScreenVS.cso", "AtmosphereHazePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::AtmosphereHaze, "AtmosphereHaze", "FullScreenVS.cso", "AtmosphereHazePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 多重サンプルの場面の霞（深度のサンプル 0 を直に読む。追加の問 15）
-            { StandardShader::AtmosphereHazeMs, "AtmosphereHazeMs", "FullScreenVS.cso", "AtmosphereHazeMsPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::AtmosphereHazeMs, "AtmosphereHazeMs", "FullScreenVS.cso", "AtmosphereHazeMsPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 体積の火の Debug の断面（FireVolumePass。頂点は SV_VertexID から作るので、入力は無い）
-            { StandardShader::FireVolumeSlice, "FireVolumeSlice", "FireVolumeSliceVS.cso", "FireVolumeSlicePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::FireVolumeSlice, "FireVolumeSlice", "FireVolumeSliceVS.cso", "FireVolumeSlicePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 体積の火を、半分の解像度から全解像度へ戻して足す全画面の三角形（FireVolumePass。F2）
-            { StandardShader::FireVolumeComposite, "FireVolumeComposite", "FullScreenVS.cso", "FireVolumeCompositePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::FireVolumeComposite, "FireVolumeComposite", "FullScreenVS.cso", "FireVolumeCompositePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 体積の火の火の粉（FireVolumePass。H5。頂点は SV_VertexID と SV_InstanceID から作るので、入力は無い）
-            { StandardShader::FireVolumeSpark, "FireVolumeSpark", "FireVolumeSparkVS.cso", "FireVolumeSparkPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::FireVolumeSpark, "FireVolumeSpark", "FireVolumeSparkVS.cso", "FireVolumeSparkPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // GPU の粒の土台の粒（GpuParticlePass。濡れの仕組みの wt4。頂点は SV_VertexID と SV_InstanceID から作るので、入力は無い）
             // 水面（WaterPass。頂点は SV_VertexID から水の高さ場の格子で作るので、入力は無い。9e2w の c③）
-            { StandardShader::Water, "Water", "WaterVS.cso", "WaterPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
-            { StandardShader::WaterMs, "WaterMs", "WaterVS.cso", "WaterMsPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
-            { StandardShader::GpuParticle, "GpuParticle", "GpuParticleVS.cso", "GpuParticlePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::Water, "Water", "WaterVS.cso", "WaterPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            { StandardShader::WaterMs, "WaterMs", "WaterVS.cso", "WaterMsPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            { StandardShader::GpuParticle, "GpuParticle", "GpuParticleVS.cso", "GpuParticlePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 稲妻の帯（LightningPass。天気の見た目の w4。頂点は SV_VertexID と SV_InstanceID から作るので、入力は無い）
-            { StandardShader::Lightning, "Lightning", "LightningVS.cso", "LightningPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::Lightning, "Lightning", "LightningVS.cso", "LightningPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // 滝の幕（WaterPass。9e2w の c⑤。頂点は SV_VertexID と SV_InstanceID から作るので、入力は無い）
-            { StandardShader::Waterfall, "Waterfall", "WaterfallVS.cso", "WaterfallPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
-            { StandardShader::WaterfallMs, "WaterfallMs", "WaterfallVS.cso", "WaterfallMsPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::Waterfall, "Waterfall", "WaterfallVS.cso", "WaterfallPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            { StandardShader::WaterfallMs, "WaterfallMs", "WaterfallVS.cso", "WaterfallMsPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
             // SkyVolumetric: 空の体積の雲の版（9e2w の d6）。頂点のシェーダーと入力は Sky と同じ
-            { StandardShader::SkyVolumetric, "SkyVolumetric", "SkyVS.cso", "SkyVolumetricPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::SkyVolumetric, "SkyVolumetric", "SkyVS.cso", "SkyVolumetricPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            // モーションベクトル（MotionVectorPass。TAA の t1）。カメラの段は全画面の三角形、物の段は Lit と同じ頂点（VS は位置だけを読む）。スキンの版は t2 で足す
+            { StandardShader::MotionVectorCamera, "MotionVectorCamera", "FullScreenVS.cso", "MotionVectorCameraPS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
+            { StandardShader::MotionVectorObject, "MotionVectorObject", "MotionVectorObjectVS.cso", "MotionVectorObjectPS.cso", VertexPositionNormalTexture::kInputLayout, nullptr, {},
+                nullptr, nullptr, nullptr, nullptr },
 #if ENGINE_DEBUG_TOOLS
             // パストレースの蓄積の平均を書く全画面の三角形（PathTracePass。Debug と Development だけ。PT0）
-            { StandardShader::PathTraceResolve, "PathTraceResolve", "FullScreenVS.cso", "PathTraceResolvePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr },
+            { StandardShader::PathTraceResolve, "PathTraceResolve", "FullScreenVS.cso", "PathTraceResolvePS.cso", {}, nullptr, {}, nullptr, nullptr, nullptr, nullptr },
 #endif
         } };
 
@@ -610,6 +617,9 @@ namespace Engine {
                 if (entry.m_skinnedMeshShader != nullptr) {
                     add(entry.m_skinnedMeshShader, ShaderStage::Mesh);
                 }
+                if (entry.m_amplificationShader != nullptr) {
+                    add(entry.m_amplificationShader, ShaderStage::Amplification);
+                }
             }
             return files;
         }
@@ -629,6 +639,7 @@ namespace Engine {
         // 遮蔽のカリングの既定: 内蔵の GPU（ビデオメモリを共有する GPU）では切る（山を作る時間が草木の得より重いため。DOD-2 の ⑦ の H6）
         m_isOcclusionCullingEnabled = !device.IsUnifiedMemoryArchitecture();
 #if ENGINE_DEBUG_TOOLS
+        m_meshletCullDebug.Initialize(device); // メッシュシェーダーの道の塊の数え札（DOD-2 の ⑫b）
         m_debugReadback.Initialize(device); // Debug の値の読み戻し（RegisterDebugReadback。9e5c）。主のスレッドを覚える
 #endif
         m_shaderDirectory = shaderDirectory;
@@ -727,6 +738,18 @@ namespace Engine {
             if (!frameTimings.empty()) {
                 ENGINE_LOG_INFO(frameTimings);
             }
+#if ENGINE_DEBUG_TOOLS
+            // メッシュシェーダーの道の塊の数（DOD-2 の ⑫b。メインの視点の最後に読み戻した 1 フレームの平均。読み戻せたときだけ）
+            if (const MeshletCullStats& meshletStats = m_meshletCullDebug.GetStats(); meshletStats.m_isValid) {
+                const auto& early = meshletStats.m_slots[static_cast<std::size_t>(MeshletCullSlot::OpaqueEarly)];
+                const auto& late = meshletStats.m_slots[static_cast<std::size_t>(MeshletCullSlot::OpaqueLate)];
+                const auto& shadow = meshletStats.m_slots[static_cast<std::size_t>(MeshletCullSlot::Shadow)];
+                ENGINE_LOG_INFO(std::format("Meshlet culling (last readback, main view): phase 1 tested {}, drawn {}, frustum {}, cone {}, occluded {}; "
+                                            "phase 2 drawn {}, occluded {}, drawn in phase 1 {}; shadows tested {}, drawn {}",
+                    early.m_tested, early.m_drawn, early.m_frustum, early.m_cone, early.m_occluded, late.m_drawn, late.m_occluded, late.m_drawnEarlier,
+                    shadow.m_tested, shadow.m_drawn));
+            }
+#endif
             // 遮蔽のカリングの数の平均（DOD-2 の ⑧'。メインの視点。読み戻せた回だけ）
             if (m_occlusionStatsReports > 0) {
                 const auto average = [this](std::size_t index) { return static_cast<double>(m_occlusionStatsSums[index]) / static_cast<double>(m_occlusionStatsReports); };
@@ -745,6 +768,7 @@ namespace Engine {
 #if ENGINE_DEBUG_TOOLS
         // Debug の値の読み戻しの一覧も、登録したパスのバッファを指すので、パスを終える前に消す（9e5c）
         m_debugReadbacks.clear();
+        m_meshletCullDebug.Finalize();
         m_debugReadback.Finalize();
         // 途中の的の一覧は、登録したパスと環境の光（m_environmentLighting）を指すので、パスと環境の光を終える前に消す（9e1 の a⑤、9e1c の c②）
         m_debugTargets.clear();
@@ -983,6 +1007,11 @@ namespace Engine {
         bool shouldDrawMainView = true;
 #if ENGINE_DEBUG_TOOLS
         shouldDrawMainView = !frame.m_isMainViewHidden || isCaptureRequested;
+        // メッシュシェーダーの道の塊の数え札と、カリングの視点を止める印（描くメインの視点だけ。DOD-2 の ⑫b）
+        mainViewFrame.m_meshletCullDebug = shouldDrawMainView ? &m_meshletCullDebug : nullptr;
+        if (shouldDrawMainView) {
+            m_meshletCullDebug.BeginMainView(frame.m_mainView);
+        }
         // Game の窓の上の帯の「デバッグの線」を外していれば、メインの視点に線を描かない（編集用の視点には描く）
         mainViewFrame.m_shouldDrawDebugLines = !frame.m_isMainViewDebugLinesHidden;
         // 編集用の視点（8c-2）は、RenderFrame に入っていて、編集用の的があるフレームだけ描く
@@ -1028,7 +1057,10 @@ namespace Engine {
         {
             // フレームごとの値（b0）。リングに書いて、ルート CBV として置く（D3D11 の Map(WRITE_DISCARD) → VSSetConstantBuffers の代わり）
             const FrameSectionScope section(*m_device, commandList, m_batches[kPreSlot].m_cpuSamples, L"FrameConstants");
+            // 前の world の列（TAA の t1。頼まれたフレームだけ）は、場所を FrameCB に書くので、ここで切り出す（中身は物の表の番号を振った後に書く）
+            AllocatePreviousWorldTable(frame.m_queue);
             FrameCB frameConstants = MakeFrameConstants(frame, mainViewFrame, m_outputHeight, environmentIntensity);
+            ApplyPreviousViewProjection(RenderViewId::Main, m_outputWidth, m_outputHeight, frameConstants);
             // 霞の値（9e2w の a⑤。追加の問 14）は、メインの視点にだけ書く（霞の表はメインの視点の錐台で作る。編集用の視点は 0 のままで霞を掛けない。追加の問 12）
             m_atmosphereTables.ApplyHazeToFrameConstants(sky, frameConstants);
             // 雲の影（9e2w の b③）は、どの視点にも書く
@@ -1041,6 +1073,7 @@ namespace Engine {
             // （置くのは、後の束で編集用の視点を記録するとき。BindFrameBindings）
             if (isFrameConstantsWritten && editorViewFrame != nullptr) {
                 FrameCB editorConstants = MakeFrameConstants(frame, *editorViewFrame, m_editorOutputHeight, environmentIntensity);
+                ApplyPreviousViewProjection(RenderViewId::Editor, m_editorOutputWidth, m_editorOutputHeight, editorConstants);
                 m_atmosphereTables.ApplyCloudShadowToFrameConstants(sky, frame.m_light, editorConstants);
                 isFrameConstantsWritten = m_frameConstants[static_cast<std::size_t>(RenderViewId::Editor)].Write(m_device->GetUploadRing(), editorConstants);
             }
@@ -1136,6 +1169,7 @@ namespace Engine {
         {
             const CpuTimingScope objectTableTiming(m_frameTimings, L"ObjectTable"); // 物の表を書く CPU の時間（GPU Upload Heap の比べ。Backlog 15）
             m_frameObjectTable = TryWriteObjectTable(*m_device, frame.m_queue);
+            FillPreviousWorldTable(frame.m_queue);
         }
         // 視錐台のカリング（DOD-2a の ①）: 物の表の番号ごとの囲む球を作り、視点ごとの視錐台と、影の段ごとの箱で、見える印を作る（パスは視点の印を見て、
         // 見えない要求を飛ばす。どの視点も同じ番号で読む）。物の表を書けなかったフレームは、どのパスも要求を描かないので作らない。切ってよいのは、
@@ -1320,6 +1354,57 @@ namespace Engine {
         }
     }
 
+    void RenderSystem::ApplyPreviousViewProjection(RenderViewId view, int outputWidth, int outputHeight, FrameCB& frameConstants) {
+        MotionVectorViewHistory& history = m_motionVectorHistories[static_cast<std::size_t>(view)];
+        const std::uint64_t frameNumber = Time::GetFrameCount();
+        frameConstants.g_previousViewProjection = SelectPreviousViewProjection(history, frameConstants.g_viewProjection, frameNumber, outputWidth, outputHeight);
+        RememberViewProjection(history, frameConstants.g_viewProjection, frameNumber, outputWidth, outputHeight);
+        // 今のクリップ空間 → 前のクリップ空間（逆行列が無い行列は単位行列にして、速度 0 にする）
+        bool isInvertible = false;
+        const Matrix inverseViewProjection = frameConstants.g_viewProjection.Inverse(&isInvertible);
+        frameConstants.g_motionVectorReprojection = isInvertible ? inverseViewProjection * frameConstants.g_previousViewProjection : Matrix::Identity();
+        if (m_previousWorldTable) {
+            frameConstants.g_previousWorldTableIndex = m_device->GetUploadRingSrvIndex();
+            frameConstants.g_previousWorldTableOffset = m_device->GetUploadRingByteOffset(m_previousWorldTable->m_gpu);
+        }
+    }
+
+    void RenderSystem::AllocatePreviousWorldTable(const RenderQueue& queue) {
+        m_previousWorldTable.reset();
+        m_isPreviousWorldTableFilled = false;
+        const bool isRequested = m_isPreviousWorldTableRequested;
+        m_isPreviousWorldTableRequested = false;
+        if (!isRequested) {
+            return;
+        }
+        // 数は RenderQueue::AssignObjectIndices が振る番号の数と同じ（不透明・透明・草木の要求）
+        const std::size_t count = queue.GetOpaqueItems().size() + queue.GetTransparentItems().size() + queue.GetVegetationItems().size();
+        m_previousWorldTable = m_device->GetUploadRing().TryAllocate(static_cast<std::uint64_t>(std::max<std::size_t>(count, 1)) * sizeof(PreviousWorldEntry));
+    }
+
+    void RenderSystem::FillPreviousWorldTable(const RenderQueue& queue) {
+        if (!m_previousWorldTable || !m_frameObjectTable) {
+            return;
+        }
+        auto* const entries = static_cast<PreviousWorldEntry*>(m_previousWorldTable->m_cpu);
+        const auto write = [entries](std::uint32_t objectIndex, const Matrix& world) {
+            PreviousWorldEntry entry;
+            for (int column = 0; column < 3; ++column) {
+                entry.m_columns[static_cast<std::size_t>(column)] = Vector4(world.Get(0, column), world.Get(1, column), world.Get(2, column), world.Get(3, column));
+            }
+            std::memcpy(&entries[objectIndex], &entry, sizeof(entry)); // アップロードヒープへは書くだけ（読まない）
+        };
+        for (const std::span<const RenderItem> items : { queue.GetOpaqueItems(), queue.GetTransparentItems() }) {
+            for (const RenderItem& item : items) {
+                write(item.m_objectIndex, item.m_hasPreviousWorld ? item.m_previousWorld : item.m_world);
+            }
+        }
+        for (const VegetationItem& item : queue.GetVegetationItems()) {
+            write(item.m_objectIndex, item.m_world);
+        }
+        m_isPreviousWorldTableFilled = true;
+    }
+
     bool RenderSystem::WritePunctualLights(RenderViewFrame& viewFrame, std::span<const PunctualLightData> lights) {
         const RenderView& view = *viewFrame.m_view;
         const std::size_t viewIndex = static_cast<std::size_t>(viewFrame.m_id);
@@ -1492,7 +1577,14 @@ namespace Engine {
         stats.m_objectCount = static_cast<std::uint32_t>(m_objectSpheres.size());
         stats.m_visibleCount = stats.m_objectCount;
         // 視点の視錐台（ビュー × 射影。カメラの無い視点も、GPU と同じクリップの箱で試すので、描く絵は変わらない）
-        if (const std::optional<Frustum> frustum = Frustum::TryFromViewProjection(viewFrame.m_view->m_view * viewFrame.m_view->m_projection)) {
+        Matrix viewProjection = viewFrame.m_view->m_view * viewFrame.m_view->m_projection;
+#if ENGINE_DEBUG_TOOLS
+        // カリングの視点を止めている間は、止めた視点で試す（メインの視点。DOD-2 の ⑫b）
+        if (viewFrame.m_meshletCullDebug != nullptr && viewFrame.m_meshletCullDebug->GetFrozenViewProjection()) {
+            viewProjection = *viewFrame.m_meshletCullDebug->GetFrozenViewProjection();
+        }
+#endif
+        if (const std::optional<Frustum> frustum = Frustum::TryFromViewProjection(viewProjection)) {
             stats.m_visibleCount = CullObjects(m_objectSpheres, *frustum, false, m_visibleObjects[view]);
             viewFrame.m_visibleObjects = m_visibleObjects[view];
         }
@@ -1893,7 +1985,8 @@ namespace Engine {
                     (entry.m_skinnedVertexShader == nullptr || shader.LoadSkinnedVariantFromBytecode(standardBytecodeOf(entry.m_skinnedVertexShader), entry.m_skinnedInputLayout)) &&
                     (entry.m_rayTracedShadowPixelShader == nullptr || shader.LoadRayTracedShadowVariantFromBytecode(standardBytecodeOf(entry.m_rayTracedShadowPixelShader))) &&
                     (entry.m_meshShader == nullptr || shader.LoadMeshShaderVariantFromBytecode(standardBytecodeOf(entry.m_meshShader))) &&
-                    (entry.m_skinnedMeshShader == nullptr || shader.LoadSkinnedMeshShaderVariantFromBytecode(standardBytecodeOf(entry.m_skinnedMeshShader)));
+                    (entry.m_skinnedMeshShader == nullptr || shader.LoadSkinnedMeshShaderVariantFromBytecode(standardBytecodeOf(entry.m_skinnedMeshShader))) &&
+                    (entry.m_amplificationShader == nullptr || shader.LoadAmplificationShaderVariantFromBytecode(standardBytecodeOf(entry.m_amplificationShader)));
             };
             const auto findGameFile = [](const GameShaderReloadEntry& entry, GameShaderRole role) -> const GameShaderSourceFile* {
                 for (const GameShaderSourceFile& file : entry.m_sourceFiles) {
@@ -2060,7 +2153,8 @@ namespace Engine {
         static_assert(static_cast<std::uint32_t>(MaterialDebugView::Emissive) == 7u && static_cast<std::uint32_t>(MaterialDebugView::LightingOnly) == 8u &&
                           static_cast<std::uint32_t>(MaterialDebugView::ShadowCascades) == 11u && static_cast<std::uint32_t>(MaterialDebugView::DebugColorKey0) == 12u &&
                           static_cast<std::uint32_t>(MaterialDebugView::PunctualLightCount) == 16u && static_cast<std::uint32_t>(MaterialDebugView::Wetness) == 17u &&
-                          static_cast<std::uint32_t>(MaterialDebugView::Count) == 18u,
+                          static_cast<std::uint32_t>(MaterialDebugView::Meshlet) == 18u &&
+                          static_cast<std::uint32_t>(MaterialDebugView::Count) == 19u,
             "MaterialDebugView must match MATERIAL_DEBUG_VIEW_* in MaterialDebugView.hlsli.");
         ENGINE_ASSERT(view < MaterialDebugView::Count, "invalid MaterialDebugView.");
         if (view < MaterialDebugView::Count) {
@@ -2372,7 +2466,8 @@ namespace Engine {
                 (entry.m_skinnedVertexShader != nullptr && !shader->LoadSkinnedVariant(m_shaderDirectory / entry.m_skinnedVertexShader, entry.m_skinnedInputLayout)) ||
                 (entry.m_rayTracedShadowPixelShader != nullptr && !shader->LoadRayTracedShadowVariant(m_shaderDirectory / entry.m_rayTracedShadowPixelShader)) ||
                 (entry.m_meshShader != nullptr && !shader->LoadMeshShaderVariant(m_shaderDirectory / entry.m_meshShader)) ||
-                (entry.m_skinnedMeshShader != nullptr && !shader->LoadSkinnedMeshShaderVariant(m_shaderDirectory / entry.m_skinnedMeshShader))) {
+                (entry.m_skinnedMeshShader != nullptr && !shader->LoadSkinnedMeshShaderVariant(m_shaderDirectory / entry.m_skinnedMeshShader)) ||
+                (entry.m_amplificationShader != nullptr && !shader->LoadAmplificationShaderVariant(m_shaderDirectory / entry.m_amplificationShader))) {
                 ENGINE_LOG_ERROR(std::format("failed: cannot load the standard shader {}.", entry.m_name));
                 return false;
             }

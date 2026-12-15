@@ -22,6 +22,11 @@ static const uint FIRE_RENDER_SLOT_DISTANCE = 1;    // 全解像度のカメラ�
 static const uint FIRE_RENDER_SLOT_SCALARS = 2;     // R 温度、G 燃料、B 煙（SRV。3D）
 static const uint FIRE_RENDER_SLOT_OUTPUT = 3;      // 半分の解像度の火の光と透過（UAV。rgb は足す光、a は後ろが透ける割合）
 static const uint FIRE_RENDER_SLOT_HALF_DISTANCE = 4; // 半分の解像度の距離（UAV。戻す PS が画素の距離と比べる）
+static const uint FIRE_RENDER_SLOT_PREVIOUS_SCALARS = 5; // 1 つ前の刻みの R 温度、G 燃料、B 煙（SRV。3D。刻みの間を混ぜる）
+static const uint FIRE_RENDER_SLOT_BLUE_NOISE = 6;       // 青いノイズの表（SRV。StructuredBuffer<float>。FIRE_BLUE_NOISE_SIZE の 2 乗）
+
+// 青いノイズの表の 1 辺（C++ の kFireVolumeBlueNoiseSize と同じ）
+#define FIRE_BLUE_NOISE_SIZE 64
 
 // 空（深度 1）の距離（遠い所。戻すときに、近い深度の点を重くする比べに使う。半分の解像度の的は 16 ビットの浮動小数なので、その最大 65504 より小さくする）
 static const float FIRE_FAR_DISTANCE = 60000.0f;
@@ -43,6 +48,10 @@ cbuffer FireVolumeRender : register(ENGINE_COMPUTE_CONSTANTS_REGISTER)
     float g_fireSmokeGlowHeat;
     float3 g_fireSmokeColor;
     float g_fireSmokeGlow;
+    float g_fireStepBlend;   // 前の刻みの場と今の場を混ぜる割合（1 で今の場だけ）
+    uint g_fireBlendScalars; // 前の場を混ぜるか（0 か 1）
+    uint g_fireBlueNoise;    // 歩きの始めのずらしに青いノイズの表を使うか（0 か 1）
+    uint g_firePadding;
     float4 g_fireBlackbody[FIRE_BLACKBODY_TABLE_SIZE];
 };
 

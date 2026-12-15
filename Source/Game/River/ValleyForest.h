@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Game/Player/ValleyWalkRules.h"
+#include "Game/River/RiverCrossings.h"
 #include "Game/River/ValleyData.h"
 #include "Game/River/ValleyRocks.h"
 #include "Game/River/ValleyTrails.h"
@@ -67,6 +68,7 @@ struct ValleyLog final {
     float m_radius = 0.0f; ///< 太い所の半径（m）
     float m_scale = 1.0f;      ///< モデルの大きさの倍率
     std::uint8_t m_variant = 0; ///< モデルの変種の番号（ValleyForest::kLogModelLengths の順）
+    bool m_isBridge = false;    ///< 渡る所の倒木の橋か（R5。当たりを WalkObstacle::m_isBridge にする）
 };
 
 /// @brief 谷の森の置き方（森の段 h2。D3D12 にも Scene にも触れない CPU の値）。
@@ -269,7 +271,16 @@ struct ValleyForest final {
     static constexpr std::uint8_t kShrubVariantCount = 2;
 
     std::vector<ValleyPlant> m_plants[static_cast<std::size_t>(ValleyPlantKind::kCount)]; ///< 種類ごとの置いた物
-    std::vector<ValleyLog> m_logs;                                                         ///< 倒木
+    std::vector<ValleyLog> m_logs;                                                         ///< 倒木（渡る所の倒木の橋を含む）
+    std::vector<RiverCrossingStone> m_crossingStones;                                      ///< 渡る所の飛び石の当たり（見た目は kWetRock に入れる。R5）
+
+    /// @brief 渡る所の飛び石の岩の変種（丸い頭の中くらいの岩）と、大きさの倍率の下と上（足元の半径 0.45〜0.9 m）。
+    static constexpr std::uint8_t kCrossingStoneVariant = 2;
+    static constexpr float kCrossingStoneMinScale = 0.6f;
+    static constexpr float kCrossingStoneMaxScale = 1.2f;
+    /// @brief 渡る所の倒木の橋の、岸の点から外へ伸ばす長さ（m）と、端の上の、岸の地面からの高さ（m。跳んで乗れる高さ。R5）。
+    static constexpr float kBridgeOverhang = 1.2f;
+    static constexpr float kBridgeTopAboveBank = 0.25f;
 
     /// @brief 谷の格子と岩から森を置く。
     /// @param data  谷の格子の値

@@ -6,15 +6,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <typeinfo>
 #include <utility>
 
 #include "Engine/DebugTools/DebugImGuiSystem.h"
 #include "Engine/DebugTools/EditorMenu.h"
+#include "Engine/DebugTools/MaterialEditRecorder.h"
 #include "Engine/Graphics/Material.h"
 #include "Engine/Graphics/Resources/AssetManager.h"
+#include "Engine/Graphics/Shader.h"
 #include "Engine/Scene/DataScene.h"
 #include "Engine/Scene/EngineServices.h"
 #include "Engine/Scene/GameObject.h"
@@ -40,6 +44,10 @@ namespace Engine {
         [[nodiscard]] std::filesystem::path MakeMaterialAssetPath(const std::string& name) {
             return std::filesystem::path(L"Materials") / TryUtf8ToPath(name + ".material.json").value_or(std::filesystem::path());
         }
+        /// @brief 「作る → Material」の既定の中身（計画の問 7 の A）: 標準の Pbr、白、金属 0、粗さ 0.5（ほかは Material の既定の値）。
+        constexpr const char* kNewMaterialShaderName = "Pbr";
+        constexpr float kNewMaterialMetallic = 0.0f;
+        constexpr float kNewMaterialRoughness = 0.5f;
         constexpr const char* kUnsavedConfirmId = "###SceneFileUnsavedConfirm";
         constexpr const char* kKeptEditDiscardId = "###SceneFileKeptEditDiscard";
         constexpr const char* kMaterialBlockedId = "###SceneFileMaterialBlocked";
@@ -48,6 +56,16 @@ namespace Engine {
         constexpr int kMaxSaveQuitWaitFrames = 60;
         /// @brief 切り替えの確かめに並べる Material の名前の数の上限（超えた分は数だけ出す）。
         constexpr std::size_t kMaxListedMaterialEdits = 5;
+
+        /// @brief path（Assets からの相対）を、生きている Material の資産が使っているか（ファイルが無くても。新しい Material の名前の確かめ。C3）。
+        [[nodiscard]] bool IsLiveMaterialAssetPath(const AssetManager& assets, const std::filesystem::path& path) {
+            for (const auto& [livePath, material] : assets.CollectMaterialAssets()) {
+                if (livePath == path) {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         /// @brief 今の場面のデータの Scene（C++ の場面なら nullptr）。
         [[nodiscard]] DataScene* FindDataScene(Scene* scene) { return dynamic_cast<DataScene*>(scene); }
@@ -78,6 +96,13 @@ namespace Engine {
         }
 
         /// @brief 2 つの文字が、CR（\r）を除けば同じか（git の autocrlf で CRLF になったファイルや、メモ帳で保存したファイルを、LF で書く JSON と同じと見る）。
+        /// @brief material が戻せない Material（R5）の物か（今の物か、▷ の時の写しの物。MaterialPlaySnapshot の表を見る。M2）。
+        [[nodiscard]] bool IsFailedMaterial(const MaterialPlaySnapshot& edits, const std::shared_ptr<Material>& material) {
+            return std::ranges::any_of(edits.GetFailures(), [&material](const MaterialPlaySnapshot::Failure& failure) {
+                return failure.m_material.lock() == material || (failure.m_entry && failure.m_entry->m_material.lock() == material);
+            });
+        }
+
         [[nodiscard]] bool EqualsIgnoringCarriageReturns(std::string_view left, std::string_view right) {
             std::size_t l = 0;
             std::size_t r = 0;
@@ -149,7 +174,7 @@ namespace Engine {
         menu.AddItem({ .m_menu = EditorMenuKind::File, .m_label = "開く", .m_labelEnglish = "Open", .m_shortcut = "Ctrl+O", .m_order = 20,
             .m_onSelected = [this] { m_hooks.m_revealScenesFolder(); } });
         menu.AddItem({ .m_menu = EditorMenuKind::File, .m_label = "保存", .m_labelEnglish = "Save", .m_shortcut = "Ctrl+S", .m_order = 30, .m_hasSeparatorBefore = true,
-            .m_onSelected = [this] { static_cast<void>(SaveCurrentScene()); }, .m_isEnabled = canWrite });
+            .m_onSelected = [this] { SaveFromShortcut(); }, .m_isEnabled = canWrite });
         menu.AddItem({ .m_menu = EditorMenuKind::File, .m_label = "名前を付けて保存", .m_labelEnglish = "Save as", .m_shortcut = "Ctrl+Shift+S", .m_order = 40,
             .m_onSelected = [this] { OpenNamePrompt(NamePurpose::SaveSceneAs); }, .m_isEnabled = [this, canWrite] { return canWrite() && !IsEditingPrefab(); } });
         // 最近の Scene（無くなったファイルは出さない）
@@ -189,7 +214,7 @@ namespace Engine {
                 }
             }
             else {
-                static_cast<void>(SaveCurrentScene());
+                SaveFromShortcut();
             }
         }
         else if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_N, false) && isStopped) {
@@ -323,6 +348,73 @@ namespace Engine {
             materials.m_failureCount = edits->GetFailures().size();
         }
         return materials;
+    }
+
+    void SceneFileCommands::SaveFromShortcut() {
+        // インスペクターに Material の資産を出していれば、先にその Material を書く（場面の種類によらない。M2。問 5 の A）
+        const std::shared_ptr<Material> inspected = m_hooks.m_inspectedMaterial ? m_hooks.m_inspectedMaterial() : nullptr;
+        if (inspected != nullptr) {
+            if (SaveMaterialAsset(inspected) == MaterialSaveResult::Blocked) {
+                return;
+            }
+            // C++ の場面と名前の無い場面は、Material だけを書いて終わる（押すたびに「名前を付けて保存」の窓を出さない。M2 の主の答え）
+            const DataScene* const dataScene = FindDataScene(m_hooks.m_sceneManager().FindCurrent());
+            if (dataScene == nullptr || dataScene->GetPath().empty()) {
+                return;
+            }
+        }
+        static_cast<void>(SaveCurrentScene());
+    }
+
+    std::optional<std::pair<std::filesystem::path, std::string>> SceneFileCommands::MakeMaterialAssetText(const std::shared_ptr<Material>& material) const {
+        if (material == nullptr || m_assets == nullptr) {
+            return std::nullopt;
+        }
+        const JsonValue reference = m_assets->FindAssetReference(AssetKind::Material, material.get());
+        const std::optional<std::filesystem::path> path = reference.IsString() ? TryUtf8ToPath(reference.GetString()) : std::nullopt;
+        if (!path || path->empty()) {
+            return std::nullopt;
+        }
+        AssetFieldReferences references(*m_assets);
+        return std::pair(*path, WriteJson(WriteMaterialAssetJson(*material, &references), JsonWriteStyle::Pretty));
+    }
+
+    bool SceneFileCommands::IsMaterialAssetUnsaved(const std::shared_ptr<Material>& material) const {
+        const std::optional<std::pair<std::filesystem::path, std::string>> asset = MakeMaterialAssetText(material);
+        if (!asset) {
+            return false;
+        }
+        const std::optional<std::string> current = m_store.TryReadText(asset->first);
+        return !current || !EqualsIgnoringCarriageReturns(*current, asset->second);
+    }
+
+    SceneFileCommands::MaterialSaveResult SceneFileCommands::SaveMaterialAsset(const std::shared_ptr<Material>& material) {
+        const std::optional<std::pair<std::filesystem::path, std::string>> asset = MakeMaterialAssetText(material);
+        if (!asset) {
+            ENGINE_LOG_WARN("The material was not saved because it is not a material asset (save it as an asset first).");
+            return MaterialSaveResult::NotAsset;
+        }
+        if (!CanSaveMaterialAsset()) {
+            ENGINE_LOG_WARN(std::format("The material asset {} was not saved because material assets are saved only while stopped, to a writable Assets folder.", PathToUtf8(asset->first)));
+            return MaterialSaveResult::Failed;
+        }
+        // 戻せない Material（R5）は、値を選ぶまで書かない（場面の保存と同じ）
+        if (const MaterialPlaySnapshot* const edits = FindMaterialEdits(); edits != nullptr && IsFailedMaterial(*edits, material)) {
+            ENGINE_LOG_WARN(std::format("The material asset {} was not saved because it could not be restored. Choose its values first (File > Material check).", PathToUtf8(asset->first)));
+            m_shouldOpenMaterialBlocked = true;
+            return MaterialSaveResult::Blocked;
+        }
+        if (const std::optional<std::string> current = m_store.TryReadText(asset->first); current && EqualsIgnoringCarriageReturns(*current, asset->second)) {
+            return MaterialSaveResult::Unchanged;
+        }
+        if (!WriteAssetText(asset->first, asset->second)) {
+            return MaterialSaveResult::Failed;
+        }
+        ENGINE_LOG_INFO(std::format("Saved the material asset {}.", PathToUtf8(asset->first)));
+        if (m_hooks.m_refreshMaterialEdits) {
+            m_hooks.m_refreshMaterialEdits(); // 書けた物は、残した編集から外れる
+        }
+        return MaterialSaveResult::Saved;
     }
 
     void SceneFileCommands::SaveMaterialAssets() {
@@ -511,6 +603,93 @@ namespace Engine {
         }
     }
 
+    SceneFileCommands::MaterialReloadResult SceneFileCommands::ReloadMaterialAsset(const std::shared_ptr<Material>& material) {
+        const JsonValue reference = material != nullptr ? m_assets->FindAssetReference(AssetKind::Material, material.get()) : JsonValue();
+        const std::optional<std::filesystem::path> path = reference.IsString() ? TryUtf8ToPath(reference.GetString()) : std::nullopt;
+        if (!path) {
+            ENGINE_LOG_WARN("The material was not reloaded because it is not a material asset.");
+            return MaterialReloadResult::NotAsset;
+        }
+        if (!m_hooks.m_isStopped()) {
+            ENGINE_LOG_WARN(std::format("The material asset {} was not reloaded because material assets are reloaded only while stopped.", PathToUtf8(*path)));
+            return MaterialReloadResult::Failed;
+        }
+        // 戻せない Material（R5）は、Material の確かめで値を選ぶ（読み直しで印を外さない）
+        if (const MaterialPlaySnapshot* const edits = FindMaterialEdits(); edits != nullptr && IsFailedMaterial(*edits, material)) {
+            ENGINE_LOG_WARN(std::format("The material asset {} was not reloaded because it could not be restored. Choose its values first (File > Material check).", PathToUtf8(*path)));
+            return MaterialReloadResult::Blocked;
+        }
+        const std::optional<std::string> text = m_store.TryReadText(*path);
+        const std::optional<JsonValue> json = text ? TryParseJson(*text) : std::nullopt;
+        if (!json) {
+            ENGINE_LOG_WARN(std::format("The material asset {} was not reloaded because the file is missing or is not JSON. The values were not changed.", PathToUtf8(*path)));
+            return MaterialReloadResult::Failed;
+        }
+        // 一度別の Material に読み（形の確かめは読み手と同じ）、できた物の値を入れる（途中まで入れない）
+        AssetFieldReferences references(*m_assets);
+        const std::shared_ptr<Material> loaded = ReadMaterialAssetJson(*json, references, PathToUtf8(*path));
+        if (loaded == nullptr) {
+            ENGINE_LOG_WARN(std::format("The material asset {} was not reloaded because the file could not be read as a material. The values were not changed.", PathToUtf8(*path)));
+            return MaterialReloadResult::Failed;
+        }
+        if (!MaterialEditRecorder::ApplyValueText(*m_assets, *path, material, MaterialEditRecorder::MakeValueText(*m_assets, *loaded))) {
+            return MaterialReloadResult::Failed;
+        }
+        ENGINE_LOG_INFO(std::format("Reloaded the material asset {} from its file.", PathToUtf8(*path)));
+        if (m_hooks.m_refreshMaterialEdits) {
+            m_hooks.m_refreshMaterialEdits(); // ファイルと同じになった物は、残した編集から外れる
+        }
+        return MaterialReloadResult::Reloaded;
+    }
+
+    bool SceneFileCommands::IsMaterialAssetBlocked(const std::shared_ptr<Material>& material) const {
+        const MaterialPlaySnapshot* const edits = FindMaterialEdits();
+        return material != nullptr && edits != nullptr && IsFailedMaterial(*edits, material);
+    }
+
+    void SceneFileCommands::RequestCreateMaterialFile() {
+        if (CanCreateMaterialFile()) {
+            OpenNamePrompt(NamePurpose::CreateMaterial);
+        }
+    }
+
+    SceneFileCommands::MaterialCreateResult SceneFileCommands::CreateMaterialFile(const std::string& name) {
+        if (!IsValidAssetName(name)) {
+            return MaterialCreateResult::InvalidName;
+        }
+        const std::filesystem::path path = MakeMaterialAssetPath(name);
+        if (!CanCreateMaterialFile()) {
+            ENGINE_LOG_WARN(std::format("{} was not created: materials can be created only while stopped, with a writable asset folder.", PathToUtf8(path)));
+            return MaterialCreateResult::Failed;
+        }
+        // 既定の Material を 1 つ作り、保存と同じ道で文字にする（標準の Pbr が引けなければ、ほかのシェーダーに替えずに止める）
+        AssetFieldReferences references(*m_assets);
+        JsonValue shaderReference = JsonValue::MakeObject();
+        shaderReference.Set("standard", JsonValue(std::string_view(kNewMaterialShaderName)));
+        const std::shared_ptr<const void> shader = references.ReadAssetReference(AssetKind::Shader, shaderReference);
+        if (shader == nullptr) {
+            ENGINE_LOG_ERROR(std::format("failed: {} was not created because the standard shader \"{}\" cannot be read.", PathToUtf8(path), kNewMaterialShaderName));
+            return MaterialCreateResult::Failed;
+        }
+        const auto material = std::make_shared<Material>(std::const_pointer_cast<Shader>(std::static_pointer_cast<const Shader>(shader)), Vector4(1.0f, 1.0f, 1.0f, 1.0f));
+        material->SetMetallic(kNewMaterialMetallic);
+        material->SetRoughness(kNewMaterialRoughness);
+        // 同じ名前は書き替えない（ファイルがある時と、ファイルは無いがその名前を生きている Material が使っている時）
+        if (m_store.Exists(path) || m_assets->CheckAdoptMaterialAsset(path, material) == AssetManager::MaterialAdoptCheck::UsedByAnother) {
+            ENGINE_LOG_WARN(std::format("{} was not created: a material with this name already exists. Choose another name.", PathToUtf8(path)));
+            return MaterialCreateResult::Exists;
+        }
+        if (!WriteAssetText(path, WriteJson(WriteMaterialAssetJson(*material, &references), JsonWriteStyle::Pretty))) {
+            return MaterialCreateResult::Failed;
+        }
+        ENGINE_LOG_INFO(std::format("Created the material {}.", PathToUtf8(path)));
+        // 木で選ぶ（選ぶと、ファイルから読んだ物がインスペクターに出る。ここで作った物は手放す）
+        if (m_hooks.m_selectProjectFile) {
+            m_hooks.m_selectProjectFile(path);
+        }
+        return MaterialCreateResult::Created;
+    }
+
     void SceneFileCommands::OpenNamePrompt(NamePurpose purpose) {
         m_namePurpose = purpose;
         m_shouldOpenNamePrompt = true;
@@ -574,6 +753,9 @@ namespace Engine {
             const std::filesystem::path path = MakeScenePath(name);
             if (WriteAssetText(path, MakeNewSceneText())) {
                 ENGINE_LOG_INFO(std::format("Created the scene file {}.", PathToUtf8(path)));
+                if (m_hooks.m_selectProjectFile) {
+                    m_hooks.m_selectProjectFile(path);
+                }
                 RunAfterUnsavedCheck([this, path] { OpenSceneFile(path); });
             }
             break;
@@ -593,6 +775,9 @@ namespace Engine {
             }
             break;
         }
+        case NamePurpose::CreateMaterial:
+            static_cast<void>(CreateMaterialFile(name)); // 断った理由はログに出る（窓では、同じ名前を押せなくしている）
+            break;
         case NamePurpose::SavePrefab: {
             Scene* const scene = m_hooks.m_sceneManager().FindCurrent();
             GameObject* const root = scene != nullptr ? scene->Resolve(std::exchange(m_pendingPrefabObject, GameObjectHandle())) : nullptr;
@@ -692,6 +877,7 @@ namespace Engine {
         const char* title = m_namePurpose == NamePurpose::SavePrefab   ? SelectDebugText(language, "プレハブとして保存###SceneFileNamePrompt", "Save as prefab###SceneFileNamePrompt")
                           : m_namePurpose == NamePurpose::SaveMaterial ? SelectDebugText(language, "Material を資産として保存###SceneFileNamePrompt", "Save material as asset###SceneFileNamePrompt")
                           : m_namePurpose == NamePurpose::CreateScene ? SelectDebugText(language, "Scene を作る###SceneFileNamePrompt", "Create scene###SceneFileNamePrompt")
+                          : m_namePurpose == NamePurpose::CreateMaterial ? SelectDebugText(language, "Material を作る###SceneFileNamePrompt", "Create material###SceneFileNamePrompt")
                                                                        : SelectDebugText(language, "名前を付けて保存###SceneFileNamePrompt", "Save as###SceneFileNamePrompt");
         if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             if (m_namePurpose != NamePurpose::None && !ImGui::IsPopupOpen(kNamePromptId) && !m_shouldOpenNamePrompt) {
@@ -701,8 +887,10 @@ namespace Engine {
             return;
         }
         const bool isMaterial = m_namePurpose == NamePurpose::SaveMaterial;
+        const bool isNewMaterial = m_namePurpose == NamePurpose::CreateMaterial;
+        const bool isCreate = isNewMaterial || m_namePurpose == NamePurpose::CreateScene;
         const bool isPrefab = m_namePurpose == NamePurpose::SavePrefab;
-        ImGui::TextUnformatted(isPrefab ? "Assets/Prefabs/<name>.prefab.json" : isMaterial ? "Assets/Materials/<name>.material.json" : "Assets/Scenes/<name>.scene.json");
+        ImGui::TextUnformatted(isPrefab ? "Assets/Prefabs/<name>.prefab.json" : isMaterial || isNewMaterial ? "Assets/Materials/<name>.material.json" : "Assets/Scenes/<name>.scene.json");
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
         }
@@ -718,7 +906,7 @@ namespace Engine {
         }
         const std::filesystem::path path = !isValid ? std::filesystem::path()
                                          : isPrefab   ? std::filesystem::path(L"Prefabs") / TryUtf8ToPath(m_nameBuffer + ".prefab.json").value_or(std::filesystem::path())
-                                         : isMaterial ? MakeMaterialAssetPath(m_nameBuffer)
+                                         : isMaterial || isNewMaterial ? MakeMaterialAssetPath(m_nameBuffer)
                                                       : MakeScenePath(m_nameBuffer);
         const bool exists = isValid && m_store.Exists(path);
         // 使われている Material の名前には保存できない（書く前に断る。R4・R5 の段 2。ユーザーの答え 3 の A）
@@ -731,16 +919,24 @@ namespace Engine {
                     " is used by a material now, so it cannot be saved with this name. Choose another name or cancel.")).c_str());
             ImGui::PopTextWrapPos();
         }
+        // 新しい Material は、同じ名前を上書きしない（押せなくする。ファイルは無いが、その名前を生きている Material が使っている時も。作った物の名前の C3）
+        const bool isNewMaterialTaken = isValid && isNewMaterial && (exists || IsLiveMaterialAssetPath(*m_assets, path));
+        if (isNewMaterialTaken) {
+            ImGui::TextUnformatted(SelectDebugText(language, "同じ名前の Material がある。別の名前にする。", "A material with this name exists. Choose another name."));
+        }
         if (m_isOverwriteAsked) {
             ImGui::TextUnformatted(SelectDebugText(language, "同じ名前のファイルがある。上書きしますか。", "A file with this name exists. Overwrite?"));
         }
-        ImGui::BeginDisabled(!isValid || isUsedByAnother);
-        const bool isOkPressed = ImGui::Button(m_isOverwriteAsked ? SelectDebugText(language, "上書きする###OK", "Overwrite###OK") : SelectDebugText(language, "保存する（Enter）###OK", "Save (Enter)###OK")) ||
-            (isValid && !isUsedByAnother && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)));
+        const bool canCommit = isValid && !isUsedByAnother && !isNewMaterialTaken;
+        ImGui::BeginDisabled(!canCommit);
+        const bool isOkPressed = ImGui::Button(m_isOverwriteAsked ? SelectDebugText(language, "上書きする###OK", "Overwrite###OK")
+                                               : isCreate         ? SelectDebugText(language, "作る（Enter）###OK", "Create (Enter)###OK")
+                                                                  : SelectDebugText(language, "保存する（Enter）###OK", "Save (Enter)###OK")) ||
+            (canCommit && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)));
         ImGui::EndDisabled();
         ImGui::SameLine();
         const bool isCancelPressed = ImGui::Button(SelectDebugText(language, "やめる（Esc）###Cancel", "Cancel (Esc)###Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-        if (isOkPressed && isValid && !isUsedByAnother) {
+        if (isOkPressed && canCommit) {
             if (exists && !m_isOverwriteAsked) {
                 m_isOverwriteAsked = true;
             }
@@ -961,8 +1157,8 @@ namespace Engine {
         if (!ImGui::BeginPopupModal(SelectDebugText(language, "保存できない###SceneFileMaterialBlocked", "Cannot save###SceneFileMaterialBlocked"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             return;
         }
-        ImGui::TextUnformatted(SelectDebugText(language, "場面が使う Material に、戻せなかった物がある。先に値を選んでください。",
-            "Some materials used by the scene could not be restored. Choose their values first."));
+        ImGui::TextUnformatted(SelectDebugText(language, "場面が使う Material か、インスペクターの Material に、戻せなかった物がある。先に値を選んでください。",
+            "Some materials used by the scene or shown in the Inspector could not be restored. Choose their values first."));
         if (ImGui::Button(SelectDebugText(language, "選ぶ窓を開く###Open", "Open the window###Open"))) {
             OpenKeptEditsWindow();
             ImGui::CloseCurrentPopup();

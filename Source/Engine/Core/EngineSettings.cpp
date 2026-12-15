@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include "Engine/Utility/Logger.h"
 
@@ -49,8 +52,7 @@ namespace Engine {
         JsonValue window = JsonValue::MakeObject();
         window.Set("width", m_windowWidth).Set("height", m_windowHeight).Set("fullscreen", m_isFullscreen).Set("maximized", m_isMaximized);
         JsonValue graphics = JsonValue::MakeObject();
-        graphics.Set("msaa", m_msaaSampleCount).Set("lodBias", m_lodBias).Set("frameLatencyWaitable", m_isFrameLatencyWaitable).Set("maxFrameLatency", m_maxFrameLatency)
-            .Set("gpuUploadHeap", m_isGpuUploadHeapEnabled).Set("renderGraph", m_isRenderGraphEnabled).Set("presentInterval", m_presentInterval);
+        graphics.Set("msaa", m_msaaSampleCount).Set("lodBias", m_lodBias).Set("frameLatencyWaitable", m_isFrameLatencyWaitable).Set("maxFrameLatency", m_maxFrameLatency).Set("gpuUploadHeap", m_isGpuUploadHeapEnabled).Set("renderGraph", m_isRenderGraphEnabled).Set("presentInterval", m_presentInterval).Set("meshShaderPath", std::string(ToSettingName(m_meshShaderPath)));
         JsonValue audio = JsonValue::MakeObject();
         audio.Set("master", m_masterVolume).Set("music", m_musicVolume).Set("effects", m_effectsVolume);
         JsonValue debug = JsonValue::MakeObject();
@@ -97,6 +99,15 @@ namespace Engine {
             settings.m_isGpuUploadHeapEnabled = graphics->GetMemberBool("gpuUploadHeap", defaults.m_isGpuUploadHeapEnabled);
             // 後処理を Render Graph の道で描くか（Backlog 16。無い項目と型の違う値は既定）
             settings.m_isRenderGraphEnabled = graphics->GetMemberBool("renderGraph", defaults.m_isRenderGraphEnabled);
+            // メッシュシェーダーの道（DOD-2 の ⑩。無い項目と型の違う値は既定。知らない文字は既定にして Warn）
+            const std::string_view meshShaderPath = graphics->GetMemberString("meshShaderPath", ToSettingName(defaults.m_meshShaderPath));
+            if (const std::optional<MeshShaderPathMode> mode = ParseMeshShaderPathMode(meshShaderPath)) {
+                settings.m_meshShaderPath = *mode;
+            }
+            else {
+                ENGINE_LOG_WARN(std::format("settings: graphics.meshShaderPath '{}' is unknown (auto, on or off) and '{}' is used.", meshShaderPath, ToSettingName(defaults.m_meshShaderPath)));
+                settings.m_meshShaderPath = defaults.m_meshShaderPath;
+            }
             const int maxFrameLatency = graphics->GetMemberInt("maxFrameLatency", defaults.m_maxFrameLatency);
             settings.m_maxFrameLatency = std::clamp(maxFrameLatency, kMinMaxFrameLatency, kMaxMaxFrameLatency);
             if (settings.m_maxFrameLatency != maxFrameLatency) {

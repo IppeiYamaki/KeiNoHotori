@@ -17,6 +17,8 @@ namespace Engine {
         float m_waveScale = 1.5f;                              ///< さざ波の模様の 1 枚の大きさ（メートル）
         float m_foamStrength = 1.0f;                           ///< 泡の強さ（高さ場の泡と、岸の浅さの泡に掛ける）
         float m_reflectionStrength = 1.0f;                     ///< 反射の強さ（0〜1）
+        float m_edgeBlendDepth = 0.05f;                        ///< 水際の溶け込みの深さ（メートル。0 より大きい。視線の当たった底との高さの差がこれより小さい所を、
+                                                               ///< 水を描く前の色へなめらかに戻す。広げると浅い水も透ける。9e2w の w1。Game01 の浅瀬は 0.3）
     };
 
     /// @brief 水面の要求（WaterSurface が積み、WaterPass が描く。9e2w の c②）。1 フレームだけ生きる値型。

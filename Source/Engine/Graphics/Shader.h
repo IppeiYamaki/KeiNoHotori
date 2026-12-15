@@ -79,7 +79,15 @@ namespace Engine {
         /// @brief コンパイル済みのバイトコードからスキンのメッシュシェーダーの版を足す（決まりは同じ）。
         [[nodiscard]] bool LoadSkinnedMeshShaderVariantFromBytecode(std::span<const std::byte> meshShaderCode);
 
-        /// @brief 持っている物を手放す（スキンの版、レイの影の版、メッシュシェーダーの版も）。何度呼んでもよい（版は戻さない）。
+        /// @brief 増幅シェーダーの版（メッシュシェーダーの版の前に走り、塊を視錐台とコーンで選んでメッシュシェーダーを起こす物。DOD-2 の ⑩）を足す。
+        ///        決まりは LoadMeshShaderVariant と同じ。メッシュシェーダーの版（スキンでない方）と組で使い、PSO の鍵の m_isMeshShader が立ち m_isSkinned が
+        ///        立っていない PSO のストリームに入る（AS の有無は Shader が決めるので、鍵の欄は増やさない。入れ替えは版が進むので鍵の m_shaderVersion で分かれる）。
+        [[nodiscard]] bool LoadAmplificationShaderVariant(const std::filesystem::path& amplificationShaderPath);
+
+        /// @brief コンパイル済みのバイトコードから増幅シェーダーの版を足す（決まりは同じ）。
+        [[nodiscard]] bool LoadAmplificationShaderVariantFromBytecode(std::span<const std::byte> amplificationShaderCode);
+
+        /// @brief 持っている物を手放す（スキンの版、レイの影の版、メッシュシェーダーの版、増幅シェーダーの版も）。何度呼んでもよい（版は戻さない）。
         void Unload();
 
         /// @brief 読み込み済みか。
@@ -96,6 +104,9 @@ namespace Engine {
 
         /// @brief スキンのメッシュシェーダーの版を持つか（LoadSkinnedMeshShaderVariant に成功したか）。
         [[nodiscard]] bool HasSkinnedMeshShaderVariant() const { return !m_skinnedMeshShaderCode.empty(); }
+
+        /// @brief 増幅シェーダーの版を持つか（LoadAmplificationShaderVariant に成功したか。DOD-2 の ⑩）。
+        [[nodiscard]] bool HasAmplificationShaderVariant() const { return !m_amplificationShaderCode.empty(); }
 
         /// @brief 頂点シェーダーのバイトコード（PSO の記述に渡す。この Shader より長く持たない）。
         [[nodiscard]] D3D12_SHADER_BYTECODE GetVertexShaderBytecode() const { return { m_vertexShaderCode.data(), m_vertexShaderCode.size() }; }
@@ -122,6 +133,9 @@ namespace Engine {
 
         /// @brief スキンのメッシュシェーダーの版のバイトコード（PipelineStateKey::m_isMeshShader と m_isSkinned の PSO のストリームに渡す。版が無ければ空）。
         [[nodiscard]] D3D12_SHADER_BYTECODE GetSkinnedMeshShaderBytecode() const { return { m_skinnedMeshShaderCode.data(), m_skinnedMeshShaderCode.size() }; }
+
+        /// @brief 増幅シェーダーの版のバイトコード（PipelineStateKey::m_isMeshShader で m_isSkinned でない PSO のストリームに渡す。版が無ければ空。DOD-2 の ⑩）。
+        [[nodiscard]] D3D12_SHADER_BYTECODE GetAmplificationShaderBytecode() const { return { m_amplificationShaderCode.data(), m_amplificationShaderCode.size() }; }
 
         /// @brief 見た目の色（sRGB の値）で計算するシェーダーか（9e1。標準の Toon と、ShaderDesc::m_isDisplayColorShading の Game のシェーダー）。立っていると、描く部品
         ///        （RenderItemDrawer）が Material のテクスチャ（基本色、トゥーン、スフィアと、9e1b からの PBR の 4 枚）に「見た目の値のまま読む SRV」（Texture::GetDisplaySrvIndex）を置く。
@@ -159,6 +173,7 @@ namespace Engine {
         bool m_isMToonShading = false;                              ///< Material の MToon の欄を読むシェーダーか（9m4）
         std::vector<std::byte> m_meshShaderCode;                    ///< メッシュシェーダーの版（空なら版は無い。7b）
         std::vector<std::byte> m_skinnedMeshShaderCode;             ///< スキンのメッシュシェーダーの版（同じ）
+        std::vector<std::byte> m_amplificationShaderCode;           ///< 増幅シェーダーの版（空なら版は無い。DOD-2 の ⑩）
         std::uint32_t m_version = 0;
         std::string m_name;
         std::wstring m_wideName;

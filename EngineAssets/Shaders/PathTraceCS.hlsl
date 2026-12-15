@@ -3,20 +3,26 @@
 // 蓄積に足す（平均は PathTraceResolvePS が書く）。
 // - 絵（PT3。計画の問 T23〜T28）: 経路。当たるたびに発光と、太陽・点・スポットの次イベント推定（影のレイ。PathTraceLighting.hlsli）を足し、BSDF
 //   （エネルギーの表の形）で次の向きを引く。反射の上限まで、3 回目からロシアンルーレット。照り返しのレイが外れたら環境（キューブ × 強さか、環境光の色）、
-//   カメラのレイが外れたら空（その視点の空が on なら空の式と太陽の円。off なら消す色）。光を当てない材質は基本色を返して経路を終える。環境と発光面の
-//   次イベント推定と MIS は PT4・PT5。
+//   カメラのレイが外れたら空（その視点の空が on なら空の式と太陽の円。off なら消す色）。光を当てない材質は基本色を返して経路を終える。
+// - 絵の PT4（計画の問 T29〜T32）: 点とスポットは別名の表から候補を引いて 1 つに絞る（PathTraceLighting.hlsli）。環境の光が on なら、当たるたびに環境の累積和
+//   （PathTraceEnvironment.hlsli）で向きを 1 つ引いて影のレイを飛ばし（次イベント推定）、BSDF のレイが外れたときの環境と 2 乗の重みで混ぜる（MIS）。
+//   帯の「環境の引き方」で、次イベント推定だけ・BSDF だけにもできる（比べ用）。環境の光が off の一様な空は BSDF のレイだけ（問 T30）。発光面は PT5。
 // - 光だけ（影なし。PT2。計画の問 T20・T22）: 基本色を灰色 0.5 にし、発光を足さず、影のレイを飛ばさない直接光（ラスターの「光だけ」と同じ形。光を当てない
 //   材質は灰色 0.5）。外れたレイは、絵のカメラのレイと同じ（その視点の空が on なら空の式と太陽の円、off なら消す色。ラスターの「光だけ」も空を描く）。
 // - 値（基本色・法線・頂点の法線・発光・金属・粗さ）: ラスターの材質の表示（MaterialDebugView.hlsli の ShadeMaterialDebugViewPS）と同じ式（法線と灰色の値は
 //   SrgbToLinear(値)、色は線形のまま）。ポストエフェクトは C++ が外す。外れたレイは 0。
+#include "PathTraceEnvironment.hlsli"
 #include "PathTraceLighting.hlsli"
 #include "Sky.hlsli"
 
 // ロシアンルーレットを始める反射の番号（0 が 1 回目。3 回目から。計画の本文）と、残る確率の上限
 static const uint PATH_TRACE_RUSSIAN_ROULETTE_START = 2;
 static const float PATH_TRACE_RUSSIAN_ROULETTE_MAX = 0.95f;
-// 乱数の次元（0・1 は画素の中の位置。反射ごとに 4 つ: 鏡面か拡散か、向きの 2 つ、ロシアンルーレット）
-static const uint PATH_TRACE_DIMENSIONS_PER_BOUNCE = 4;
+// 乱数の次元（0・1 は画素の中の位置。反射ごとに 4 + 4 + 候補の数 + 1: 鏡面か拡散か、向きの 2 つ、ロシアンルーレット、環境の次イベント推定の 4 つ（PT4）、
+// 点とスポットの候補と選び（PT4））
+static const uint PATH_TRACE_DIMENSION_ENVIRONMENT = 4;
+static const uint PATH_TRACE_DIMENSION_LIGHTS = 8;
+static const uint PATH_TRACE_DIMENSIONS_PER_BOUNCE = PATH_TRACE_DIMENSION_LIGHTS + PATH_TRACE_LIGHT_CANDIDATE_COUNT + 1u;
 static const uint PATH_TRACE_FIRST_BOUNCE_DIMENSION = 2;
 
 // カメラのレイが外れたときの色（その視点の空が on なら空の式と太陽の円（星と月は PT6）。off なら消す色）
@@ -46,17 +52,81 @@ float3 EvaluatePathTraceEnvironment(float3 direction)
     return color;
 }
 
+// 環境の累積和を使うか（環境の光が on で表があり、引き方が BSDF だけでない。PT4）
+bool UsesPathTraceEnvironmentSampling()
+{
+    return g_ptEnvironmentTableEnabled != 0u && g_ptEnvironmentIntensity > 0.0f && g_ptEnvironmentSampling != PATH_TRACE_ENVIRONMENT_BSDF_ONLY;
+}
+
+// MIS の 2 乗の重み（自分の pdf と、もう一方の pdf）
+float ComputePathTracePowerHeuristic(float pdf, float otherPdf)
+{
+    const float a = pdf * pdf;
+    const float b = otherPdf * otherPdf;
+    return a + b > 0.0f ? a / (a + b) : 0.0f;
+}
+
+// 当たりの点の、環境の次イベント推定（累積和で向きを 1 つ引き、影のレイ。MIS なら BSDF の pdf と 2 乗の重みで混ぜる。PT4）。isLastBounce は反射の上限の点
+// （次の BSDF のレイを飛ばさないので、MIS でも重み 1。次イベント推定だけの形と平均がそろう）
+float3 ShadePathTraceEnvironmentLight(PathTraceHit hit, float3 toEye, PathTraceBsdf bsdf, uint2 pixel, uint dimension, bool isLastBounce)
+{
+    const StructuredBuffer<float> table = ResourceDescriptorHeap[g_ptEnvironmentTableIndex];
+    const float4 random = float4(PathTraceRandom(pixel, g_ptSampleIndex, dimension), PathTraceRandom(pixel, g_ptSampleIndex, dimension + 1u),
+        PathTraceRandom(pixel, g_ptSampleIndex, dimension + 2u), PathTraceRandom(pixel, g_ptSampleIndex, dimension + 3u));
+    float environmentPdf;
+    const float3 toLight = SamplePathTraceEnvironmentDirection(table, random, environmentPdf);
+    float3 result = 0.0f;
+    if (environmentPdf > 0.0f)
+    {
+        const float3 bsdfValue = EvaluatePathTraceBsdf(bsdf, toEye, toLight);
+        if (any(bsdfValue > 0.0f) &&
+            !IsPathTraceOccluded(MakePathTraceShadowOrigin(hit.position, hit.faceNormal, toLight), toLight, PATH_TRACE_RAY_MAX_DISTANCE))
+        {
+            float weight = 1.0f;
+            if (g_ptEnvironmentSampling == PATH_TRACE_ENVIRONMENT_MIS && !isLastBounce)
+            {
+                const float bsdfPdf = ComputePathTraceBsdfPdf(bsdf, toEye, toLight, ComputePathTraceSpecularProbability(bsdf, toEye));
+                weight = ComputePathTracePowerHeuristic(environmentPdf, bsdfPdf);
+            }
+            result = bsdfValue * EvaluatePathTraceEnvironment(toLight) * (weight / environmentPdf);
+        }
+    }
+    return result;
+}
+
+// 照り返しのレイが外れたときの環境の重み（BSDF の pdf bsdfPdf で引いた向き。MIS なら 2 乗の重み、次イベント推定だけなら 0、BSDF だけなら 1。PT4）
+float GetPathTraceEnvironmentMissWeight(float3 direction, float bsdfPdf)
+{
+    float weight = 1.0f;
+    if (UsesPathTraceEnvironmentSampling())
+    {
+        if (g_ptEnvironmentSampling == PATH_TRACE_ENVIRONMENT_NEXT_EVENT_ONLY)
+        {
+            weight = 0.0f;
+        }
+        else
+        {
+            const StructuredBuffer<float> table = ResourceDescriptorHeap[g_ptEnvironmentTableIndex];
+            weight = ComputePathTracePowerHeuristic(bsdfPdf, GetPathTraceEnvironmentPdf(table, direction));
+        }
+    }
+    return weight;
+}
+
 // 絵の経路（カメラのレイの origin と direction から、放射輝度を返す）
 float3 TracePathTraceImage(uint2 pixel, float3 origin, float3 direction)
 {
     float3 radiance = 0.0f;
     float3 throughput = 1.0f;
+    float bsdfPdf = 0.0f; // 前の当たりで今の向きを引いた pdf（カメラのレイは 0。PT4）
+    const bool usesEnvironmentSampling = UsesPathTraceEnvironmentSampling();
     [loop] for (uint bounce = 0u; ; ++bounce)
     {
         const PathTraceHit hit = TracePathTraceRay(origin, direction);
         if (!hit.isHit)
         {
-            radiance += throughput * (bounce == 0u ? EvaluatePathTraceCameraBackground(direction) : EvaluatePathTraceEnvironment(direction));
+            radiance += throughput * (bounce == 0u ? EvaluatePathTraceCameraBackground(direction)
+                                                   : EvaluatePathTraceEnvironment(direction) * GetPathTraceEnvironmentMissWeight(direction, bsdfPdf));
             break;
         }
         const PathTraceSurface surface = hit.surface;
@@ -67,16 +137,21 @@ float3 TracePathTraceImage(uint2 pixel, float3 origin, float3 direction)
         }
         const float3 toEye = -direction;
         const PathTraceBsdf bsdf = MakePathTraceEnergyBsdf(surface, toEye);
-        radiance += throughput * (surface.emissive + ShadePathTraceDirectLighting(hit, toEye, bsdf, true));
+        const uint dimension = PATH_TRACE_FIRST_BOUNCE_DIMENSION + bounce * PATH_TRACE_DIMENSIONS_PER_BOUNCE;
+        float3 lighting = surface.emissive + ShadePathTraceSampledDirectLighting(hit, toEye, bsdf, pixel, dimension + PATH_TRACE_DIMENSION_LIGHTS);
+        if (usesEnvironmentSampling)
+        {
+            lighting += ShadePathTraceEnvironmentLight(hit, toEye, bsdf, pixel, dimension + PATH_TRACE_DIMENSION_ENVIRONMENT, bounce >= g_ptMaxBounceCount);
+        }
+        radiance += throughput * lighting;
         if (bounce >= g_ptMaxBounceCount)
         {
             break;
         }
-        const uint dimension = PATH_TRACE_FIRST_BOUNCE_DIMENSION + bounce * PATH_TRACE_DIMENSIONS_PER_BOUNCE;
         const float3 random = float3(PathTraceRandom(pixel, g_ptSampleIndex, dimension), PathTraceRandom(pixel, g_ptSampleIndex, dimension + 1u),
             PathTraceRandom(pixel, g_ptSampleIndex, dimension + 2u));
         float3 nextDirection;
-        const float3 weight = SamplePathTraceBsdf(bsdf, toEye, random, nextDirection);
+        const float3 weight = SamplePathTraceBsdf(bsdf, toEye, random, nextDirection, bsdfPdf);
         if (all(weight <= 0.0f))
         {
             break;

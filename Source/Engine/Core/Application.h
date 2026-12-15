@@ -57,6 +57,7 @@ namespace Engine {
     class ProfilerWindow;
     class ProjectSettingsWindow;
     class SceneFileCommands;
+    class ComponentFileCommands;
     class LogPanel;
     class PlayModeToolbar;
     class ProjectPanel;
@@ -349,6 +350,10 @@ namespace Engine {
 
         /// @brief 場面の物の操作の頼み（階層の右クリック、キー、メニューの帯）を行い、元に戻すの列に積む。した物を階層で選び、場面を変えた印を立てる（エンジン化の E3 ①）。
         void ApplySceneEdit(const SceneEditRequest& request);
+
+        /// @brief インスペクターに出している Material の資産の、保存していない印と「保存」を押せるかを置く（M2）。
+        /// @param isForced 前に比べてから 0.5 秒たっていなくても、ファイルと比べ直す（選んだ時・直した時・保存の後）
+        void RefreshInspectedMaterialState(bool isForced);
 #endif
 
         ApplicationSettings m_settings;
@@ -390,6 +395,7 @@ namespace Engine {
         std::unique_ptr<LightingDebugWindow> m_lightingDebugWindow;       ///< 「窓 > 描画 > 光」の窓（同じ）
         IGame* m_runningGame = nullptr;                                   ///< Run の間の Game（「ファイル > 設定を保存」で OnBeforeSaveSettings を呼ぶ。借用）
         std::unique_ptr<SceneFileCommands> m_sceneFileCommands;           ///< Scene のファイルの操作（新しい・開く・保存・名前を付けて保存・最近の Scene・保存していない変更の確かめ。エンジン化の E2 ⑤）
+        std::unique_ptr<ComponentFileCommands> m_componentFileCommands;   ///< プロジェクトの窓の「作る > C++ の Component」（雛形を書き、Game の .vcxproj に足す。作った物の名前の C4）
         GameQuitRequest m_gameQuitRequest;                                ///< ゲームの終わる頼み（RequestQuit。フレームの終わりに 1 回だけ見る）
         PlayModeState m_playMode;                                         ///< 再生と停止の状態（Initialize で、起動のときの状態にする。フレームの頭で BeginFrame。8c-2b）
         GameViewState m_gameViewState;                                    ///< Game の窓の最大表示の状態（GameViewPanel が頼みを出し、フレームの頭で BeginFrame）
@@ -398,6 +404,9 @@ namespace Engine {
         EditorCommandHistory m_editorCommands;                            ///< 元に戻すの列（場面の切り替えと ▷・□ で空にする。エンジン化の E3 ①。問 4 の A）
         GameObjectHandle m_createdForRename;                              ///< 前の頼みで作った物（次の頼みが、この物の名前を変える時だけ「作る」にまとめる。C1）
         std::size_t m_undoCountAfterCreate = 0;                           ///< m_createdForRename を作った直後の、元に戻すの列の数（C1）
+        std::chrono::steady_clock::time_point m_inspectedMaterialCheckTime; ///< インスペクターの Material をファイルと比べた時（既定の値なら次に比べる。M2）
+        bool m_isInspectedMaterialUnsaved = false;                        ///< その結果（ファイルと違うか）
+        std::chrono::steady_clock::time_point m_unsavedMaterialMarksTime; ///< プロジェクトの窓の木の、保存していない Material の印を見直した時（既定の値なら次に見直す。M3）
         bool m_wasStoppedForCommands = true;                              ///< 前のフレームが停止の間だったか（▷・□ を見つけて、元に戻すの列を空にする）
         UnsavedEditsAcrossPlay m_unsavedEditsAcrossPlay;                  ///< ▷ の時の、保存していない変更の印（□ で戻した Scene に置く）
         const Scene* m_sceneRestoredForStop = nullptr;                    ///< □ で予約した、▷ の時の写しの Scene（比べるだけで触らない。当てたら空にする）

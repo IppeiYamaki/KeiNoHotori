@@ -22,7 +22,7 @@ namespace Engine {
     ///          通すので、画面の値が材質の値になる（法線は × 0.5 + 0.5、粗さ・金属・遮蔽・影は灰色の値。基本色と発光は見た目の色）。PBR でない材質（Lit と Toon）は、
     ///          法線・基本色・影・位置だけを出し、粗さ・金属・遮蔽・発光は黒にする。PunctualLightCount は、光の式を通した後に、その画素が回した光の数の色に
     ///          差し替える（値が、光のループの後でしか分からないため。光を当てない印の Material でも出す）。
-    ///        - 光を残す表示（LightingOnly、ShadowCascades、DebugColorKey0〜3）: いつもの光とポストエフェクトのまま、色だけを変える。
+    ///        - 光を残す表示（LightingOnly、ShadowCascades、DebugColorKey0〜3、Meshlet）: いつもの光とポストエフェクトのまま、色だけを変える。
     ///        空、粒、輪郭線、UI、字、デバッグの線と、標準の Unlit のシェーダーの物は、表示によらず今のまま。
     ///        画面の値が材質の値どおりになるのは、不透明な物の内側の画素（混ぜて描く Material は後ろと線形の値で混ざり、MSAA の縁の画素は線形で平均してから
     ///        sRGB に直すので、2 つの値の平均にならない）。
@@ -47,6 +47,10 @@ namespace Engine {
         /// 見えている光の数（画面の全体が 1 色）。値を出す表示。9e5a。色は MaterialDebugView.hlsli の ShadePunctualLightCountViewPS）
         PunctualLightCount,
         Wetness, ///< 濡れ（物の表の濡れ。Wetness の Component の値。0 が黒、1 が白の灰色。値を出す表示。濡れの仕組みの wt0）
+        /// 塊の色分け（DOD-2 の ⑫a。光を残す表示。メッシュシェーダーの道の物は塊（メッシュレット）ごとに、色の表の 8 色をいつもの絵に掛ける。ModelMS が、表示が「塊」の視点だけ、頂点の欄
+        /// DebugLodKey の上の 24 ビットに塊の番号を入れ、標準の Lit・Toon・Pbr・MToon・Terrain の画素のシェーダーが読む（出す量は増えない）。頂点シェーダーの道の物と
+        /// ほかの物は暗めの灰色なので、どちらの道で描いているかも分かる）
+        Meshlet,
         Count,
     };
     static_assert(static_cast<std::uint32_t>(MaterialDebugView::PunctualLightCount) - static_cast<std::uint32_t>(MaterialDebugView::DebugColorKey0) == kDebugColorKeyCount);

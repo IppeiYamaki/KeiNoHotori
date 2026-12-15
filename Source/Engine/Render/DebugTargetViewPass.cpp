@@ -24,7 +24,8 @@ namespace Engine {
 
         // MaterialCB の g_custom に書く表示の方式は、DebugTargetViewPS.hlsl の DEBUG_TARGET_VIEW_* と同じ番号
         static_assert(static_cast<int>(DebugTargetViewMode::LinearColor) == 0 && static_cast<int>(DebugTargetViewMode::DisplayColor) == 1 &&
-                static_cast<int>(DebugTargetViewMode::Depth) == 2 && static_cast<int>(DebugTargetViewMode::SingleChannel) == 3,
+                static_cast<int>(DebugTargetViewMode::Depth) == 2 && static_cast<int>(DebugTargetViewMode::SingleChannel) == 3 &&
+                static_cast<int>(DebugTargetViewMode::MotionVector) == 4,
             "DebugTargetViewMode must match DEBUG_TARGET_VIEW_* in DebugTargetViewPS.hlsl.");
         // g_custom に書く SRV の形は、DebugTargetViewPS.hlsl の DEBUG_TARGET_SHAPE_* と同じ番号
         static_assert(static_cast<int>(DebugTargetShape::Texture2D) == 0 && static_cast<int>(DebugTargetShape::CubeFaces) == 1,

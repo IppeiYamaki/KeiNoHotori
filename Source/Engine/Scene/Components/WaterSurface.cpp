@@ -17,6 +17,7 @@ namespace {
     constexpr float kMaxClarity = 100.0f;
     constexpr float kMaxWaveScale = 100.0f;
     constexpr float kMaxStrength = 4.0f;
+    constexpr float kMaxEdgeBlendDepth = 10.0f;
 } // namespace
 
 namespace Engine {
@@ -34,7 +35,8 @@ namespace Engine {
         [[nodiscard]] bool IsUsableLook(const WaterLook& look) {
             return IsColor01(look.m_shallowColor) && IsColor01(look.m_deepColor) && IsFiniteInRange(look.m_clarity, 0.01f, kMaxClarity) &&
                 IsFiniteInRange(look.m_waveStrength, 0.0f, kMaxStrength) && IsFiniteInRange(look.m_waveScale, 0.01f, kMaxWaveScale) &&
-                IsFiniteInRange(look.m_foamStrength, 0.0f, kMaxStrength) && IsFiniteInRange(look.m_reflectionStrength, 0.0f, 1.0f);
+                IsFiniteInRange(look.m_foamStrength, 0.0f, kMaxStrength) && IsFiniteInRange(look.m_reflectionStrength, 0.0f, 1.0f) &&
+                IsFiniteInRange(look.m_edgeBlendDepth, 0.01f, kMaxEdgeBlendDepth);
         }
     } // namespace
 
@@ -50,6 +52,7 @@ namespace Engine {
         ENGINE_PROPERTY(t, "waveScale", GetWaveScale, SetWaveScale).Label("さざ波の大きさ（m）", "Wave scale (m)").Speed(kMeterDragSpeed).Range(0.01, kMaxWaveScale);
         ENGINE_PROPERTY(t, "foamStrength", GetFoamStrength, SetFoamStrength).Label("泡の強さ", "Foam strength").Speed(kLookDragSpeed).Range(0.0, kMaxStrength);
         ENGINE_PROPERTY(t, "reflectionStrength", GetReflectionStrength, SetReflectionStrength).Label("反射の強さ", "Reflection strength").Speed(kLookDragSpeed).Range(0.0, 1.0);
+        ENGINE_PROPERTY(t, "edgeBlendDepth", GetEdgeBlendDepth, SetEdgeBlendDepth).Label("水際の溶け込みの深さ（m）", "Edge blend depth (m)").Speed(kLookDragSpeed).Range(0.01, kMaxEdgeBlendDepth);
     }
 
     bool WaterSurface::SetGrid(const WaterGridDesc& grid) {
@@ -102,7 +105,7 @@ namespace Engine {
 
     void WaterSurface::SetLook(const WaterLook& look) {
         const bool isValid = IsUsableLook(look);
-        ENGINE_ASSERT(isValid, "A water look has colors in [0, 1], a clarity and a wave scale above 0, and strengths of 0 or above (reflection up to 1).");
+        ENGINE_ASSERT(isValid, "A water look has colors in [0, 1], a clarity, a wave scale and an edge blend depth above 0, and strengths of 0 or above (reflection up to 1).");
         if (isValid) {
             m_look = look;
         }
@@ -147,6 +150,12 @@ namespace Engine {
     void WaterSurface::SetReflectionStrength(float strength) {
         WaterLook look = m_look;
         look.m_reflectionStrength = strength;
+        SetLook(look);
+    }
+
+    void WaterSurface::SetEdgeBlendDepth(float meters) {
+        WaterLook look = m_look;
+        look.m_edgeBlendDepth = meters;
         SetLook(look);
     }
 

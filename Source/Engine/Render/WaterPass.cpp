@@ -45,6 +45,7 @@ namespace Engine {
             constants.g_emissiveColor = ToShaderColor(item.m_look.m_deepColor);
             constants.g_metallic = item.m_look.m_reflectionStrength;
             constants.g_roughness = hasSky ? 1.0f : 0.0f;
+            constants.g_normalScale = item.m_look.m_edgeBlendDepth;
             constants.g_custom[0] = Vector4(item.m_grid.m_origin.x, item.m_grid.m_origin.z, item.m_grid.m_cellSize, item.m_time);
             constants.g_custom[1] = Vector4(std::bit_cast<float>(item.m_grid.m_width), std::bit_cast<float>(item.m_grid.m_height), std::bit_cast<float>(samplesIndex),
                 std::bit_cast<float>(sceneDepthIndex));
@@ -67,6 +68,7 @@ namespace Engine {
             constants.g_custom[0] = Vector4(shape.m_across.x, shape.m_across.z, shape.m_forward.x, shape.m_forward.z);
             constants.g_custom[1] = Vector4(shape.m_launchSpeed, shape.m_fallTime, shape.m_bottomSpread, shape.m_drop);
             constants.g_custom[2] = Vector4(item.m_time, item.m_look.m_streakScale, std::bit_cast<float>(sceneColorIndex), std::bit_cast<float>(sceneDepthIndex));
+            constants.g_custom[3] = Vector4(item.m_look.m_density, 0.0f, 0.0f, 0.0f);
             return constants;
         }
 

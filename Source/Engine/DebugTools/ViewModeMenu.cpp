@@ -45,7 +45,7 @@ namespace Engine {
         constexpr std::array kMaterialViews = { MaterialDebugView::BaseColor, MaterialDebugView::Normal, MaterialDebugView::VertexNormal, MaterialDebugView::Roughness,
             MaterialDebugView::Metallic, MaterialDebugView::Occlusion, MaterialDebugView::Emissive, MaterialDebugView::Wetness };
         constexpr std::array kLightViews = { MaterialDebugView::LightingOnly, MaterialDebugView::Shadow, MaterialDebugView::ShadowCascades, MaterialDebugView::PunctualLightCount };
-        constexpr std::array kShapeViews = { MaterialDebugView::WorldPosition };
+        constexpr std::array kShapeViews = { MaterialDebugView::WorldPosition, MaterialDebugView::Meshlet };
 
         /// @brief 通常でないときの、一覧の字の色（黄色）。
         constexpr ImVec4 kActiveTextColor(1.0f, 0.85f, 0.3f, 1.0f);
@@ -64,6 +64,9 @@ namespace Engine {
         }
         if (view == MaterialDebugView::Wetness) {
             return SelectDebugText(language, "濡れ", "Wetness");
+        }
+        if (view == MaterialDebugView::Meshlet) {
+            return SelectDebugText(language, "塊（メッシュレット）", "Meshlets");
         }
         if (view >= MaterialDebugView::DebugColorKey0 && view < MaterialDebugView::PunctualLightCount) {
             const std::size_t slot = index - static_cast<std::size_t>(MaterialDebugView::DebugColorKey0);
@@ -202,6 +205,37 @@ namespace Engine {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
             ImGui::SetTooltip("%s", SelectDebugText(language, "絵の経路が向きを引く回数の上限（1〜64。既定 8）。3 回目からは、経路の重みに応じて確率で打ち切る",
                                          "How many times a path in the Image output may bounce (1-64, default 8). From the third bounce, paths end at random by their weight"));
+        }
+        // 環境の引き方（PT4。計画の問 T32。変えたらやり直す。3 つとも期待値は同じで、ノイズだけが違う）
+        static constexpr std::array<std::pair<const char*, const char*>, static_cast<std::size_t>(PathTraceEnvironmentSampling::Count)> kEnvironmentLabels = { {
+            { "MIS", "MIS" },
+            { "次イベント推定だけ", "Next event only" },
+            { "BSDF だけ", "BSDF only" },
+        } };
+        ImGui::SameLine();
+        const auto environmentIndex = static_cast<std::size_t>(pass.GetEnvironmentSampling());
+        const auto& environmentLabel = kEnvironmentLabels[environmentIndex];
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+        if (ImGui::BeginCombo(SelectDebugText(language, "環境の引き方###Environment sampling", "Environment sampling"),
+                SelectDebugText(language, environmentLabel.first, environmentLabel.second))) {
+            for (std::size_t index = 0; index < kEnvironmentLabels.size(); ++index) {
+                const bool isSelected = index == environmentIndex;
+                // 日本語は "<日本語>###<英語>"（FW12-DBG-002）。一覧の字（preview）には ### を付けない
+                const std::string itemLabel = language == DebugLanguage::Japanese ? std::format("{}###{}", kEnvironmentLabels[index].first, kEnvironmentLabels[index].second)
+                                                                                   : std::string(kEnvironmentLabels[index].second);
+                if (ImGui::Selectable(itemLabel.c_str(), isSelected) && !isSelected) {
+                    pass.SetEnvironmentSampling(static_cast<PathTraceEnvironmentSampling>(index));
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            ImGui::SetTooltip("%s", SelectDebugText(language,
+                                         "空から作る環境の光の数え方。MIS は 環境の明るい所へ向けた影のレイと、BSDF で引いたレイの両方を重みで混ぜる（既定）。"
+                                         "ほかの 2 つは比べ用で、平均は同じになりノイズだけが違う。環境の光が off（一様な環境光）のときは、どれも BSDF のレイだけ",
+                                         "How the image path counts the environment light made from the sky. MIS mixes shadow rays toward bright parts of the environment "
+                                         "with rays drawn from the BSDF (default). The other two are for comparison: the average is the same and only the noise differs. "
+                                         "With the environment light off (uniform ambient color), all three use BSDF rays only"));
         }
         ImGui::SameLine();
         if (ImGui::Button(SelectDebugText(language, "やり直す###Reset", "Reset"))) {

@@ -577,6 +577,26 @@ void RiverScene::OnLoad() {
             look.m_color = look.m_color * RiverWaterfalls::ComputeColorScale(lips[i].m_drop);
             fall.SetLook(look);
         }
+        // 低い段の薄い幕（③）: 量を少なく、泡と霧を弱く、しぶきの粒は出さない（しぶきは下の RiverSpray の線が出す）
+        const std::vector<WaterfallLip> thinLips = RiverWaterfalls::ComputeThinLips(*fallValley->m_data);
+        for (std::size_t i = 0; i < thinLips.size(); ++i) {
+            Engine::WaterfallDesc desc;
+            desc.m_lipStart = thinLips[i].m_start;
+            desc.m_lipEnd = thinLips[i].m_end;
+            desc.m_direction = thinLips[i].m_direction;
+            desc.m_poolHeight = thinLips[i].m_poolHeight;
+            desc.m_amount = RiverWaterfalls::ComputeThinAmount(thinLips[i].m_drop);
+            Engine::Waterfall& fall = CreateObject("ThinWaterfall" + std::to_string(i)).AddComponent<Engine::Waterfall>();
+            fall.SetDesc(desc);
+            Engine::WaterfallLook look = fall.GetLook();
+            look.m_streakScale = RiverWaterfalls::ComputeStreakScale(thinLips[i].m_drop);
+            look.m_color = look.m_color * RiverWaterfalls::ComputeColorScale(thinLips[i].m_drop);
+            look.m_foamStrength = RiverWaterfalls::kThinFoamStrength;
+            look.m_mistStrength = RiverWaterfalls::kThinMistStrength;
+            look.m_sprayStrength = 0.0f;
+            look.m_density = RiverWaterfalls::kThinDensity;
+            fall.SetLook(look);
+        }
     }
     // 水しぶき（しぶきの f1。plan_spray_f1f2.md）: 水が段を落ちて当たる線を、浅い水の計算の初めの水から見つけ、FW12 の WaterSprayComponent の線と奥行きのある
     // 出どころにする。落差と量は、読み戻した今の水で RiverSprayUpdater が 0.25 秒ごとに直す。幕が滝つぼまで届く滝は、その範囲だけ密なしぶきを足す

@@ -15,7 +15,7 @@ namespace {
 } // namespace
 
 namespace RiverWaterfalls {
-    std::vector<WaterfallLip> ComputeLips(const ValleyData& data) {
+    std::vector<WaterfallLip> ComputeLips(const ValleyData& data, float minDrop, float firstDrop) {
         std::vector<WaterfallLip> lips;
         if (data.m_waterLevels.size() != ValleyData::GetSampleCount()) {
             return lips;
@@ -41,7 +41,7 @@ namespace RiverWaterfalls {
                         continue;
                     }
                     // すぐ隣から下がり始め、上（落ちる向きの逆）は平ら
-                    if (level - next < kFlatTolerance || std::abs(level - behind) > kFlatTolerance) {
+                    if (level - next < firstDrop || std::abs(level - behind) > kFlatTolerance) {
                         continue;
                     }
                     // 落ちる先の kReach 枡までで一番低い水面が、kMinDrop 以上下
@@ -52,7 +52,7 @@ namespace RiverWaterfalls {
                             lowest = std::min(lowest, other);
                         }
                     }
-                    if (level - lowest < kMinDrop) {
+                    if (level - lowest < minDrop) {
                         continue;
                     }
                     // 滝つぼの水面: 落ちる向きへ、隣どうしの差が kPoolTolerance より小さくなる所まで進む
@@ -70,7 +70,7 @@ namespace RiverWaterfalls {
                         }
                         pool = b;
                     }
-                    if (level - pool < kMinDrop) {
+                    if (level - pool < minDrop) {
                         continue;
                     }
                     cells.push_back({ x, z, level, pool });
@@ -124,6 +124,64 @@ namespace RiverWaterfalls {
         }
         std::stable_sort(lips.begin(), lips.end(), [](const WaterfallLip& a, const WaterfallLip& b) { return a.m_drop > b.m_drop; });
         return lips;
+    }
+
+    std::vector<WaterfallLip> ComputeThinLips(const ValleyData& data) {
+        const std::vector<WaterfallLip> big = ComputeLips(data);
+        std::vector<WaterfallLip> thin;
+        for (const WaterfallLip& lip : ComputeLips(data, kThinMinDrop, kThinFirstDrop)) {
+            if (lip.m_drop >= kMinDrop) {
+                continue;
+            }
+            // 大きい滝の線の近く（線の端や途中、滝つぼの縁を拾った物）は外す
+            const bool overlaps = std::any_of(big.begin(), big.end(), [&lip](const WaterfallLip& other) {
+                const float cell = kThinBigClearance;
+                const float minX = std::min(other.m_start.x, other.m_end.x) - cell;
+                const float maxX = std::max(other.m_start.x, other.m_end.x) + cell;
+                const float minZ = std::min(other.m_start.z, other.m_end.z) - cell;
+                const float maxZ = std::max(other.m_start.z, other.m_end.z) + cell;
+                const float x = 0.5f * (lip.m_start.x + lip.m_end.x);
+                const float z = 0.5f * (lip.m_start.z + lip.m_end.z);
+                return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+            });
+            if (overlaps) {
+                continue;
+            }
+            // 同じ段（落ちる向きに近く、横に重なるか少しの隙間）の線がもうあれば、それを横に伸ばす（落差の大きい順に来るので、先の物を残す）
+            const bool alongX = lip.m_direction.z != 0.0f; // 線が x の向きに伸びる
+            const auto along = [alongX](const Engine::Vector3& point) { return alongX ? point.x : point.z; };
+            const auto depth = [](const WaterfallLip& line) {
+                const float x = 0.5f * (line.m_start.x + line.m_end.x);
+                const float z = 0.5f * (line.m_start.z + line.m_end.z);
+                return x * line.m_direction.x + z * line.m_direction.z;
+            };
+            const auto same = std::find_if(thin.begin(), thin.end(), [&](const WaterfallLip& kept) {
+                if (kept.m_direction.x != lip.m_direction.x || kept.m_direction.z != lip.m_direction.z ||
+                    std::abs(depth(kept) - depth(lip)) > kThinMergeDepth) {
+                    return false;
+                }
+                const float gap = std::max(std::min(along(kept.m_start), along(kept.m_end)), std::min(along(lip.m_start), along(lip.m_end))) -
+                    std::min(std::max(along(kept.m_start), along(kept.m_end)), std::max(along(lip.m_start), along(lip.m_end)));
+                return gap <= kThinMergeGap;
+            });
+            if (same == thin.end()) {
+                thin.push_back(lip);
+                continue;
+            }
+            const float low = std::min({ along(same->m_start), along(same->m_end), along(lip.m_start), along(lip.m_end) });
+            const float high = std::max({ along(same->m_start), along(same->m_end), along(lip.m_start), along(lip.m_end) });
+            const bool startIsLow = along(same->m_start) <= along(same->m_end);
+            float& startAlong = alongX ? same->m_start.x : same->m_start.z;
+            float& endAlong = alongX ? same->m_end.x : same->m_end.z;
+            startAlong = startIsLow ? low : high;
+            endAlong = startIsLow ? high : low;
+        }
+        return thin;
+    }
+
+    float ComputeThinAmount(float drop) {
+        const float t = std::clamp((drop - kThinMinDrop) / (kMinDrop - kThinMinDrop), 0.0f, 1.0f);
+        return kThinMinAmount + (kThinMaxAmount - kThinMinAmount) * t;
     }
 
     float ComputeAmount(float drop) {

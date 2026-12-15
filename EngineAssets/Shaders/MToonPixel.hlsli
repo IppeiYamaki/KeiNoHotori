@@ -54,6 +54,7 @@ float4 main(PS_IN In) : SV_TARGET
 {
     // まとめた描画のインスタンスの番号（影を受ける印と色分けの番号を、自分の物の表から読む。DOD-2a の ②）
     g_objectInstance = In.ObjectInstance;
+    g_debugMeshletKey = In.DebugLodKey >> MATERIAL_DEBUG_MESHLET_KEY_SHIFT; // 「塊」の色分けの番号（上の 24 ビット。DOD-2 の ⑫a）
     // LOD の段の替わり目は、2 つの段を画素ごとに分けて描く（物の表の値。帯の外は何もしない。DOD-2a の ④）
     ApplyLodDitherPS(In.Position.xy);
     const float4 mainTexture = GetBaseColorTexture().Sample(g_LinearWrapSampler, In.TexCoord);

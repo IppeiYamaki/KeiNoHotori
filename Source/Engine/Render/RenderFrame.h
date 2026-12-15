@@ -22,6 +22,8 @@
 #endif
 
 namespace Engine {
+    class MeshletCullDebug;
+
     /// @brief ポストエフェクトの設定（カメラごと。CameraComponent が RenderView に入れる）。場面は、効果と MSAA の有無によらず、いつも場面の的（16 ビットの浮動小数）に描き
     ///        （SceneTargetPass。9e1。的を作れないときだけ出力へ直に描く）、合成で「場面 + ブルーム → 露出 → 出口の曲線 → 彩度 → 粒 → ガンマ → ディザ」の順に
     ///        掛けて出力へ出す（FXAA が on なら、合成は 8 ビットの中間の的へ出し、FXAA が縁を和らげて出力へ出す。MSAA が 2 以上なら、合成の前に解決する。9aa）。
@@ -207,6 +209,10 @@ namespace Engine {
         PunctualShadows m_punctualShadows; ///< この視点の、点光源とスポットの影の枠（RenderSystem::Draw が、光とこの視点から配る。m_count が 0 なら無い。9e5b）
         /// 点の光の影の枠ごとの、枠の視錐台（近い面は見ない）に入る物の印（形は m_visibleObjects と同じ。PunctualShadowPass が見る。空なら全部描く。9e5b）
         std::array<std::span<const std::uint8_t>, PunctualShadows::kMaxCount> m_punctualShadowCasterObjects;
+#if ENGINE_DEBUG_TOOLS
+        /// メッシュシェーダーの道の塊の数え札と止めた視点（借用。RenderSystem がメインの視点だけに置く。描く側が MeshletCullDebug::Scope で使う。DOD-2 の ⑫b）
+        MeshletCullDebug* m_meshletCullDebug = nullptr;
+#endif
     };
 
     /// @brief 霧の箱 1 つ（Scene::CollectRender が、動いている FogVolumeComponent から作る。天気の見た目の w3）。
@@ -332,6 +338,8 @@ namespace Engine {
         bool m_isMainViewHidden = false;
         /// メインの視点にデバッグの線を描かないか（Debug の Game の窓の上の帯の「デバッグの線」を外したとき。編集用の視点には描く。8c-2）
         bool m_isMainViewDebugLinesHidden = false;
+        /// LOD の段を選ぶ視点を止めるか（Debug のプロファイラーの窓の「LOD の視点を止める」。Application が CollectRender の前に入れ、Scene が前の視点を使い続ける。DOD-2 の ⑫b）
+        bool m_isLodViewFrozen = false;
         /// 編集用の視点にデバッグの線を描かないか（Debug の Scene の窓の下の帯の「デバッグの線」を外したとき。メインの視点には描く。8c-2c）
         bool m_isEditorViewDebugLinesHidden = false;
         /// 編集用の視点にだけ描く線（Debug の Scene の窓の格子。8c-2c）。EditorLinePass が、場面の的に深度を見て描く（手前の不透明の物に隠れ、ポストエフェクトも掛かる。透明の物と粒には隠れない）。

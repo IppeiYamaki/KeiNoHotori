@@ -40,7 +40,7 @@ struct PS_IN
     float2 TexCoord : TEXCOORD0;
     float3 WorldPosition : TEXCOORD1;
     nointerpolation uint ObjectInstance : OBJECT_INSTANCE; // 物の番号に足すインスタンスの番号（入口が、物の表を読む前に g_objectInstance に入れる。DOD-2a の ②）
-    nointerpolation uint DebugLodKey : DEBUG_LOD_KEY;      // 頂点の出力と並びをそろえるための欄（読まない。後ろの頂点の水を読むため。wt2）
+    nointerpolation uint DebugLodKey : DEBUG_LOD_KEY;      // 上の 24 ビットだけ読む（「塊」の番号 + 1。ModelMS だけが入れる。⑫a）。下の 8 ビットは読まない
     float VertexWater : WETNESS0;                          // 頂点の水（0〜1。頂点のシェーダーが、物の表の頂点の水のバッファから読む。無い物は 0。濡れの仕組みの wt2）
     float3 FlowDown : WETNESS1;                            // 流れの下の向き（休みの姿勢のモデルの空間。長さは面に沿う割合。筋と水滴の模様。wt3）
     float3 RestPosition : WETNESS2;                        // 休みの姿勢のモデルの空間の位置 × 物の大きさ（m。筋と水滴の模様。wt3）
@@ -65,6 +65,7 @@ float4 main(PS_IN In) : SV_TARGET
 {
     // まとめた描画のインスタンスの番号（影を受ける印と色分けの番号を、自分の物の表から読む。DOD-2a の ②）
     g_objectInstance = In.ObjectInstance;
+    g_debugMeshletKey = In.DebugLodKey >> MATERIAL_DEBUG_MESHLET_KEY_SHIFT; // 「塊」の色分けの番号（上の 24 ビット。DOD-2 の ⑫a）
     // LOD の段の替わり目は、2 つの段を画素ごとに分けて描く（物の表の値。帯の外は何もしない。DOD-2a の ④）
     ApplyLodDitherPS(In.Position.xy);
     // テクスチャの無い Material には、RenderItemDrawer が RenderSystem の 1×1 の白を置く（番号 0〜2 のどれも）

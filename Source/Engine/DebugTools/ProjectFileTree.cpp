@@ -6,8 +6,10 @@
 #include <array>
 #include <chrono>
 #include <ctime>
+#include <cwctype>
 #include <format>
 #include <fstream>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -241,6 +243,29 @@ namespace Engine {
             }
         }
         return visible;
+    }
+
+    std::optional<std::size_t> FindProjectFileEntry(const ProjectFileTree& tree, const std::filesystem::path& relativePath) {
+        const auto makeKey = [](const std::filesystem::path& path) {
+            std::wstring key = path.lexically_normal().generic_wstring();
+            for (wchar_t& c : key) {
+                c = static_cast<wchar_t>(std::towlower(static_cast<std::wint_t>(c)));
+            }
+            return key;
+        };
+        if (tree.m_entries.empty()) {
+            return std::nullopt;
+        }
+        if (relativePath.empty()) {
+            return std::size_t{ 0 };
+        }
+        const std::wstring wanted = makeKey(relativePath);
+        for (std::size_t index = 1; index < tree.m_entries.size(); ++index) {
+            if (makeKey(tree.m_entries[index].m_relativePath) == wanted) {
+                return index;
+            }
+        }
+        return std::nullopt;
     }
 
     std::optional<std::filesystem::path> MapProjectSourceToCopy(const std::filesystem::path& relativePath) {

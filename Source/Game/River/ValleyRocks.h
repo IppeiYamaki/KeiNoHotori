@@ -50,7 +50,7 @@ struct ValleyRocks final {
     static constexpr float kStoneMaxSize = 1.2f;
     static constexpr float kStoneSpacing = 1.5f;            ///< 小石どうしの最小の間（m）
     static constexpr float kStoneShoreWidth = 2.0f;         ///< 水際の小石を置く、水からの距離（m）
-    static constexpr float kStoneMaxDepth = 0.8f;           ///< 小石を置く一番深い水深（m）
+    static constexpr float kStoneMaxDepth = 1.1f;           ///< 小石を置く一番深い水深（m。川を深くした R2 で 0.8 から上げた。瀬と平瀬が 0.15〜0.3 m 深くなった分）
     static constexpr float kStoneSinkRatio = 0.4f;          ///< 大きさのうち、地面に沈める割合
     static constexpr float kObstacleRadiusScale = 0.9f;     ///< 大岩の当たりの半径（長い向きの半径に掛ける。s2e）
     static constexpr float kReddishRatio = 0.3f;            ///< 赤紫にする割合（s2d）

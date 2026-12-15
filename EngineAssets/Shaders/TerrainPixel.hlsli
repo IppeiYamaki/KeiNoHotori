@@ -359,6 +359,7 @@ float4 ShadeTerrainPixelPS(PS_IN In)
 {
     // まとめた描画のインスタンスの番号（影を受ける印と色分けの番号を、自分の物の表から読む。DOD-2a の ②。地形は今はまとめて描かれないので 0）
     g_objectInstance = In.ObjectInstance;
+    g_debugMeshletKey = In.DebugLodKey >> MATERIAL_DEBUG_MESHLET_KEY_SHIFT; // 「塊」の色分けの番号（上の 24 ビット。DOD-2 の ⑫a）
     float4 result;
     // 層の数と重ね表示の濃さは、描く物ごとに同じ値なので、分かれ道の中で絵を読んでよい
     if (GetTerrainLayerCount() == 0u)

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <span>
 
+#include "Engine/Graphics/Vegetation/VegetationCulling.h"
 #include "Engine/Graphics/Vegetation/VegetationGpuLayout.h"
 #include "Engine/Utility/Math/Matrix.h"
 #include "Engine/Utility/Math/Vector2.h"
@@ -35,6 +36,7 @@ namespace Engine {
         std::uint32_t m_lodCount = 1;             ///< LOD の段の数（1〜kVegetationMaxLodCount）
         std::array<float, kVegetationMaxLodCount - 1> m_lodDistances{}; ///< 段を下げる距離（m。小さい順。使うのは m_lodCount − 1 個）
         float m_maxDistance = 0.0f;               ///< 描く距離（m。カメラから 1 本を包む球までの距離が、これを超えたら描かない。0 以下なら限りなし）
+        VegetationThinning m_thinning;            ///< 遠くほど本数を減らす間引き（既定は間引かない。VegetationCulling.h の決まり 3c）
         float m_boundingRadius = 0.0f;            ///< 大きさ 1 の 1 本を、根元を中心に包む球の半径（形のローカルの長さ）
         Matrix m_world;                           ///< 草木を持つ GameObject のワールド行列（インスタンスの位置は、この GameObject のローカル）
         bool m_shouldReceiveShadows = true;       ///< 影を受けるか（物の表の、この要求の行に書く）

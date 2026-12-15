@@ -262,6 +262,58 @@ ValleyForest ValleyForest::Compute(const ValleyData& data, const ValleyRocks& ro
         log.m_y = std::min(grid.Height(x, z), 0.5f * (startHeight + endHeight)) - kLogSinkDepth;
         forest.m_logs.push_back(log);
     }
+    // 渡る所（R5）: 飛び石と倒木の橋を表の線に置く。木・草・岩より先に置き、その上や中に物を置かない
+    const auto waterLevel = [&grid, &data](float px, float pz) {
+        const std::optional<std::size_t> index = grid.Nearest(px, pz);
+        return index.has_value() ? data.m_waterLevels[*index] : ValleyData::kNoWater;
+    };
+    const auto groundHeight = [&grid](float px, float pz) { return grid.Height(px, pz); };
+    for (const RiverCrossing& crossing : RiverCrossings::kTable) {
+        if (crossing.m_kind == RiverCrossingKind::kStones) {
+            for (const RiverCrossingStone& stone : RiverCrossings::LayoutStones(crossing, groundHeight, waterLevel)) {
+                // 頭の高さ（kClimbTopShare の所）を stone.m_top に合わせ、底を足元の一番低い地面より下にする（深すぎれば倍率の上で止め、底は水の中に浮く）
+                const float topPerScale = kClimbTopShare * kRockHeightRatio[kCrossingStoneVariant] * kRockRadii[kCrossingStoneVariant][1];
+                const float scale = std::clamp((stone.m_top - stone.m_bed + 0.1f) / topPerScale, kCrossingStoneMinScale, kCrossingStoneMaxScale);
+                ValleyPlant rock;
+                rock.m_x = stone.m_x;
+                rock.m_z = stone.m_z;
+                rock.m_y = stone.m_top - topPerScale * scale;
+                rock.m_yaw = 2.0f * kPi * Hash01(static_cast<std::uint32_t>(forest.m_crossingStones.size()), 1u, 0u, seed + 41u);
+                rock.m_scale = scale;
+                rock.m_variant = kCrossingStoneVariant;
+                plants(ValleyPlantKind::kWetRock).push_back(rock);
+                rockCircles.push_back({ stone.m_x, stone.m_z, kRockRadii[kCrossingStoneVariant][0] * scale, false }); // 周りに苔とシダを置かない（川の中なので）
+                forest.m_crossingStones.push_back(stone);
+            }
+            continue;
+        }
+        // 倒木の橋: 両岸の点を結ぶ線に、岸から kBridgeOverhang ずつ外へ伸ばした長さの、太い 2 つの変種の近い方を置く
+        const auto [fromX, fromZ] = RiverCrossings::ToEngine(crossing.m_fromX, crossing.m_fromZ);
+        const auto [toX, toZ] = RiverCrossings::ToEngine(crossing.m_toX, crossing.m_toZ);
+        const float span = std::hypot(toX - fromX, toZ - fromZ);
+        if (span <= 0.0f) {
+            continue;
+        }
+        const float dirX = (toX - fromX) / span;
+        const float dirZ = (toZ - fromZ) / span;
+        const float length = span + 2.0f * kBridgeOverhang;
+        const std::uint8_t variant = std::abs(kLogModelLengths[0] - length) <= std::abs(kLogModelLengths[1] - length) ? 0 : 1;
+        ValleyLog log;
+        log.m_x = 0.5f * (fromX + toX);
+        log.m_z = 0.5f * (fromZ + toZ);
+        log.m_yaw = std::atan2(dirX, dirZ);
+        log.m_length = length;
+        log.m_scale = length / kLogModelLengths[variant];
+        log.m_radius = kLogModelRadii[variant] * log.m_scale;
+        log.m_variant = variant;
+        log.m_isBridge = true;
+        // 両端の上が、岸の地面から kBridgeTopAboveBank の高さになるように沈める（端は岸に埋まる）
+        const float startHeight = grid.Height(fromX, fromZ);
+        const float endHeight = grid.Height(toX, toZ);
+        log.m_pitch = std::atan2(endHeight - startHeight, span);
+        log.m_y = 0.5f * (startHeight + endHeight) + kBridgeTopAboveBank - kClimbTopShare * 2.0f * log.m_radius;
+        forest.m_logs.push_back(log);
+    }
     const auto isOnLog = [&forest](float x, float z, float margin) {
         return std::any_of(forest.m_logs.begin(), forest.m_logs.end(), [x, z, margin](const ValleyLog& log) { return DistanceToLog(log, x, z) < log.m_radius + margin; });
     };
@@ -720,11 +772,11 @@ ValleyForest ValleyForest::Compute(const ValleyData& data, const ValleyRocks& ro
                 plants(ValleyPlantKind::kMushroom).push_back(mushroom);
             }
         });
-    // 倒木のカワラタケ（森の彩り）: 6 割の倒木の、真ん中の上に 1 つ。向きは倒木の軸にそろえる
+    // 倒木のカワラタケ（森の彩り）: 6 割の倒木の、真ん中の上に 1 つ。向きは倒木の軸にそろえる。渡る所の倒木の橋（川の上。R5）には置かない
     for (std::size_t i = 0; i < forest.m_logs.size(); ++i) {
         const ValleyLog& log = forest.m_logs[i];
         const auto key = static_cast<std::uint32_t>(i);
-        if (Hash01(key, 0u, 0u, seed + 73u) >= kBracketLogRatio || isInCamp(log.m_x, log.m_z, kCampClearRadius) || trails.DistanceAt(log.m_x, log.m_z) < kTrailFloorClearance) {
+        if (log.m_isBridge || Hash01(key, 0u, 0u, seed + 73u) >= kBracketLogRatio || isInCamp(log.m_x, log.m_z, kCampClearRadius) || trails.DistanceAt(log.m_x, log.m_z) < kTrailFloorClearance) {
             continue;
         }
         ValleyPlant bracket;
@@ -1016,12 +1068,16 @@ std::vector<WalkObstacle> ValleyForest::ComputeObstacles(const ValleyData& data)
         const auto logTop = [&log](float along) { return log.m_y + kClimbTopShare * 2.0f * log.m_radius + along * std::sin(log.m_pitch); };
         for (std::int32_t step = 0; step <= stepCount; ++step) {
             const float along = -0.5f * log.m_length + std::min(static_cast<float>(step) * kLogObstacleStep, log.m_length);
-            obstacles.push_back({ log.m_x + dirX * along, log.m_z + dirZ * along, radius, true, logTop(along) });
+            obstacles.push_back({ log.m_x + dirX * along, log.m_z + dirZ * along, radius, true, logTop(along), log.m_isBridge });
         }
         // 端が 1.5 m の倍数でなければ、端にも 1 つ
         if (static_cast<float>(stepCount) * kLogObstacleStep < log.m_length - 0.01f) {
-            obstacles.push_back({ log.m_x + dirX * 0.5f * log.m_length, log.m_z + dirZ * 0.5f * log.m_length, radius, true, logTop(0.5f * log.m_length) });
+            obstacles.push_back({ log.m_x + dirX * 0.5f * log.m_length, log.m_z + dirZ * 0.5f * log.m_length, radius, true, logTop(0.5f * log.m_length), log.m_isBridge });
         }
+    }
+    // 渡る所の飛び石（R5。歩ける範囲の外の深い水の上にもあるので、歩ける所かを見ない）
+    for (const RiverCrossingStone& stone : m_crossingStones) {
+        obstacles.push_back({ stone.m_x, stone.m_z, stone.m_radius, true, stone.m_top, true });
     }
     return obstacles;
 }

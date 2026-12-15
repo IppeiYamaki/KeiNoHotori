@@ -174,6 +174,7 @@ namespace Engine {
             desc.m_boundingRadius = item.m_boundingRadius;
             desc.m_lodDistances = item.m_lodDistances;
             desc.m_maxDistance = item.m_maxDistance;
+            desc.m_thinning = item.m_thinning;
             desc.m_instanceCount = item.m_instanceCount;
             desc.m_instanceCapacity = item.m_instanceCapacity;
             desc.m_variantCount = item.m_variantCount;
@@ -403,6 +404,7 @@ namespace Engine {
                 desc.m_boundingRadius = item.m_boundingRadius;
                 desc.m_lodDistances = ShiftVegetationLodDistances(item.m_lodDistances, item.m_shadowLodShift); // 影は型の段だけ粗く（T1）
                 desc.m_maxDistance = item.m_maxDistance;
+                desc.m_thinning = item.m_thinning;
                 desc.m_instanceCount = item.m_instanceCount;
                 desc.m_instanceCapacity = item.m_instanceCapacity;
                 desc.m_variantCount = item.m_variantCount;

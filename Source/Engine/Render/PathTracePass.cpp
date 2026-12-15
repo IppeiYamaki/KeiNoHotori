@@ -3,11 +3,15 @@
 #if ENGINE_DEBUG_TOOLS
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <format>
+#include <span>
 #include <string>
 #include <utility>
 
+#include "Engine/Graphics/ComputeShader.h"
+#include "Engine/Graphics/EnvironmentMap.h"
 #include "Engine/Graphics/GpuMarkerScope.h"
 #include "Engine/Graphics/GraphicsDevice.h"
 #include "Engine/Graphics/PipelineStateCache.h"
@@ -40,6 +44,19 @@ namespace Engine {
         constexpr std::uint32_t kGroupSize = 8;      ///< PathTraceCS の [numthreads(8, 8, 1)]（PATH_TRACE_GROUP_SIZE）
         constexpr UINT kFullScreenVertexCount = 3;   ///< 全画面の三角形の頂点の数（FullScreenVS が SV_VertexID 0〜2 から作る）
         constexpr std::uint32_t kAccumulationStride = 16; ///< 蓄積の 1 画素（float4）のバイト数
+        constexpr std::uint32_t kEnvironmentTableGroupSize = 64; ///< PathTraceEnvironmentTableCS の [numthreads(64, 1, 1)]（PATH_TRACE_ENVIRONMENT_TABLE_GROUP_SIZE）
+        constexpr std::uint32_t kEnvironmentTableRowCount = EnvironmentMap::kFaceCount * EnvironmentMap::kCubeSize; ///< 累積和の行の数（段 0 の線の数）
+        constexpr std::uint32_t kEnvironmentTableCubeSlot = 0;  ///< 累積和の計算シェーダーの資源の番号: 環境のキューブの TEXTURE2DARRAY の SRV
+        constexpr std::uint32_t kEnvironmentTableOutputSlot = 1; ///< 同じく、表の UAV
+        static_assert(PathTracePass::kEnvironmentTableCount == kEnvironmentTableRowCount * EnvironmentMap::kCubeSize + kEnvironmentTableRowCount + 1,
+            "PathTraceEnvironment.hlsli's table layout (PATH_TRACE_ENVIRONMENT_SIZE = 64, 6 faces) must be updated together.");
+
+        /// @brief 環境の累積和の計算シェーダーの定数（PathTraceEnvironmentTableCS.hlsl の PathTraceEnvironmentTableBuffer（b11）と同じ並び。PT4）。
+        struct PathTraceEnvironmentTableCB {
+            std::uint32_t g_pteStage = 0; ///< 0 は行、1 は周辺
+            std::array<std::uint32_t, 3> g_ptePad{};
+        };
+        static_assert(sizeof(PathTraceEnvironmentTableCB) == 16, "PathTraceEnvironmentTableCS.hlsl's PathTraceEnvironmentTableBuffer must be updated together.");
 
         /// @brief 2 つの指紋がバイトまで同じか（行列の値の比べ。NaN の行列も、同じバイトなら同じとみなす）。
         [[nodiscard]] bool IsSameFingerprint(const auto& a, const auto& b) {
@@ -68,6 +85,18 @@ namespace Engine {
             Finalize(); // 作った物を片付ける（CPP-ERR-003）
             return false;
         }
+        // 環境の累積和（PT4）。作れなければ（Error は読み込みと GpuBuffer が出す）、環境は BSDF のレイだけで数える（絵の期待値は変わらない）
+        m_environmentTableShader = renderSystem.LoadEngineComputeShader("PathTraceEnvironmentTableCS");
+        GpuBufferDesc tableDesc;
+        tableDesc.m_kind = GpuBufferKind::Structured;
+        tableDesc.m_elementSize = sizeof(float);
+        tableDesc.m_elementCount = kEnvironmentTableCount;
+        tableDesc.m_isUnorderedAccess = true;
+        tableDesc.m_name = L"PathTraceEnvironmentTable";
+        m_environmentTable = m_environmentTableShader != nullptr ? GpuBuffer::Create(device, tableDesc) : nullptr;
+        if (m_environmentTable == nullptr) {
+            m_environmentTableShader.reset();
+        }
         return true;
     }
 
@@ -78,6 +107,9 @@ namespace Engine {
         for (std::size_t view = 0; view < m_views.size(); ++view) {
             ReleaseViewResources(static_cast<RenderViewId>(view));
         }
+        m_environmentTable.reset(); // 資源と枡は遅延解放の列へ（GpuBuffer の決まり）
+        m_environmentTableShader.reset();
+        m_environmentTableBuildCount.reset();
         if (m_readbackBuffer != nullptr) {
             m_device->ReleaseLater(std::move(m_readbackBuffer));
         }
@@ -108,6 +140,14 @@ namespace Engine {
             m_maxBounceCount = clamped;
             m_isResetRequested = true;
         }
+    }
+
+    void PathTracePass::SetEnvironmentSampling(PathTraceEnvironmentSampling sampling) {
+        if (sampling >= PathTraceEnvironmentSampling::Count || sampling == m_environmentSampling) {
+            return;
+        }
+        m_environmentSampling = sampling;
+        m_isResetRequested = true;
     }
 
     void PathTracePass::PrepareFrame(const RenderFrame& frame) {
@@ -158,6 +198,12 @@ namespace Engine {
             record.m_colorAndSpotCosOuter.z *= Math::kPi;
             m_lightRecords.push_back(record);
         }
+        // 別名の表（PT4。計画の問 T31）。光の表から決まるので、指紋には足さない
+        m_lightWeights.clear();
+        for (const PunctualLightRecord& record : m_lightRecords) {
+            m_lightWeights.push_back(ComputePathTraceLightWeight(record));
+        }
+        m_lightAliases = BuildPathTraceLightAliasTable(m_lightWeights);
         std::uint64_t hash = MixPathTraceFingerprint(kPathTraceFingerprintSeed, &m_sunToLight, sizeof(m_sunToLight));
         hash = MixPathTraceFingerprint(hash, &m_sunIrradiance, sizeof(m_sunIrradiance));
         m_lightFingerprint = MixPathTraceFingerprint(hash, m_lightRecords.data(), m_lightRecords.size() * sizeof(PunctualLightRecord));
@@ -199,6 +245,7 @@ namespace Engine {
         environmentHash = MixPathTraceFingerprint(environmentHash, &environmentIntensity, sizeof(environmentIntensity));
         environmentHash = MixPathTraceFingerprint(environmentHash, &environmentBuildCount, sizeof(environmentBuildCount));
         environmentHash = MixPathTraceFingerprint(environmentHash, ambient.data(), sizeof(ambient));
+        environmentHash = MixPathTraceFingerprint(environmentHash, &m_environmentSampling, sizeof(m_environmentSampling)); // 環境の引き方（PT4）
         // カメラか大きさか場面か外れたレイの色（消す色）か光（太陽と光の表。PT2）か空と環境（PT3）が変わったらやり直す（露出とトーンマップは平均の後に掛かるので、
         // 指紋に入れない）
         const Fingerprint fingerprint{ view.m_view, view.m_projection, width, height, hasScene ? sceneTables->m_fingerprint : (m_fingerprint ? m_fingerprint->m_scene : 0),
@@ -216,6 +263,9 @@ namespace Engine {
         UploadRing& ring = context.m_device.GetUploadRing();
         // 1 サンプルを足す（目標に届いたら止める。GPU を休ませる）
         if (m_sampleCount < m_targetSampleCount && hasScene) {
+            // 環境の累積和（環境の光が on で、キューブが作り直されたフレームだけ作る。PT4）
+            const bool usesEnvironment = environment.IsBuilt() && environmentIntensity > 0.0f;
+            const bool hasEnvironmentTable = usesEnvironment && UpdateEnvironmentTable(context, environmentBuildCount);
             const GpuMarkerScope marker(context.m_device, commandList, L"PathTraceSample");
             bool isInvertible = false;
             const Matrix inverseView = view.m_view.Inverse(&isInvertible);
@@ -225,10 +275,13 @@ namespace Engine {
             // 光の表（PT2。光が 0 個なら置かない。シェーダーは数が 0 なら読まない）。リングの生の SRV からバイトの位置で読む
             const std::size_t lightBytes = m_lightRecords.size() * sizeof(PunctualLightRecord);
             const std::optional<UploadAllocation> lightAllocation = allocation && lightBytes > 0 ? ring.TryAllocate(lightBytes) : std::nullopt;
+            // 別名の表（PT4。光の表と同じ数）
+            const std::size_t aliasBytes = m_lightAliases.size() * sizeof(PathTraceLightAlias);
+            const std::optional<UploadAllocation> aliasAllocation = lightAllocation ? ring.TryAllocate(aliasBytes) : std::nullopt;
             // エネルギーの表と空の値（PT3）
             const std::optional<UploadAllocation> energyAllocation = allocation ? ring.TryAllocate(PathTraceEnergyTable::kByteSize) : std::nullopt;
             const std::optional<UploadAllocation> skyAllocation = energyAllocation ? ring.TryAllocate(sizeof(SkyCB)) : std::nullopt;
-            if (allocation && (lightBytes == 0 || lightAllocation) && skyAllocation) {
+            if (allocation && (lightBytes == 0 || aliasAllocation) && skyAllocation) {
                 PathTraceCB constants;
                 constants.g_ptInverseView = inverseView;
                 constants.g_ptInverseProjection = inverseProjection;
@@ -253,6 +306,9 @@ namespace Engine {
                 constants.g_ptAmbientColor = Vector3(ambient[0], ambient[1], ambient[2]);
                 constants.g_ptEnvironmentIntensity = environment.IsBuilt() ? environmentIntensity : 0.0f;
                 constants.g_ptEnvironmentMapIndex = environment.GetMap().GetCubeSrvIndex();
+                constants.g_ptEnvironmentSampling = static_cast<std::uint32_t>(m_environmentSampling);
+                constants.g_ptEnvironmentTableEnabled = hasEnvironmentTable && constants.g_ptEnvironmentIntensity > 0.0f ? 1u : 0u;
+                constants.g_ptEnvironmentTableIndex = m_environmentTable != nullptr ? m_environmentTable->GetSrvIndex() : 0u;
                 std::memcpy(energyAllocation->m_cpu, m_energyTable.m_directional.data(), sizeof(m_energyTable.m_directional));
                 std::memcpy(static_cast<std::byte*>(energyAllocation->m_cpu) + sizeof(m_energyTable.m_directional), m_energyTable.m_average.data(), sizeof(m_energyTable.m_average));
                 constants.g_ptEnergyTableOffset = context.m_device.GetUploadRingByteOffset(energyAllocation->m_gpu);
@@ -261,6 +317,8 @@ namespace Engine {
                     std::memcpy(lightAllocation->m_cpu, m_lightRecords.data(), lightBytes);
                     constants.g_ptLightCount = static_cast<std::uint32_t>(m_lightRecords.size());
                     constants.g_ptLightTableOffset = context.m_device.GetUploadRingByteOffset(lightAllocation->m_gpu);
+                    std::memcpy(aliasAllocation->m_cpu, m_lightAliases.data(), aliasBytes);
+                    constants.g_ptLightAliasOffset = context.m_device.GetUploadRingByteOffset(aliasAllocation->m_gpu);
                 }
                 std::memcpy(allocation->m_cpu, &constants, sizeof(constants));
                 tracker.Transition(accumulation, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -269,6 +327,10 @@ namespace Engine {
                 if (constants.g_ptEnvironmentIntensity > 0.0f) {
                     tracker.Transition(m_renderSystem->GetEnvironmentLightingForPathTrace().GetMap().GetCube(),
                         D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                }
+                // 環境の累積和（UAV で書いた後なら、遷移のバリアが書き終わりの待ちも兼ねる。PT4）
+                if (constants.g_ptEnvironmentTableEnabled != 0u) {
+                    tracker.Transition(m_environmentTable->GetTrackedResource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 }
                 tracker.Flush(commandList);
                 // 計算のルートシグネチャは描画の物と別の欄なので、置いても描画の結び付けは崩れない
@@ -279,6 +341,9 @@ namespace Engine {
                 commandList->Dispatch((width + kGroupSize - 1) / kGroupSize, (height + kGroupSize - 1) / kGroupSize, 1);
                 ++m_sampleCount;
                 m_elapsedSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_resetTime).count();
+            }
+            if (m_environmentTable != nullptr) {
+                tracker.Transition(m_environmentTable->GetTrackedResource(), D3D12_RESOURCE_STATE_COMMON); // 区切りの外では COMMON（遷移は、描く先を置くときに出す。PT4）
             }
             // 足せなかったフレーム（リングが溢れた。Error は UploadRing が出す。逆行列が無いカメラ）は、前の平均のまま
         }
@@ -337,6 +402,46 @@ namespace Engine {
         if (isResolved) {
             context.m_sceneColorOverride = &resources.m_average;
         }
+    }
+
+    bool PathTracePass::UpdateEnvironmentTable(RenderContext& context, std::uint64_t environmentBuildCount) {
+        if (m_environmentTable == nullptr || m_environmentTableShader == nullptr) {
+            return false;
+        }
+        if (m_environmentTableBuildCount == environmentBuildCount) {
+            return true;
+        }
+        ID3D12PipelineState* const pipelineState = m_pipelineStates->FindOrCreateCompute(*m_environmentTableShader);
+        if (pipelineState == nullptr || !context.BindComputePipeline(pipelineState)) {
+            return false; // PSO を作れなかった Error は PipelineStateCache が出す
+        }
+        const GpuMarkerScope marker(context.m_device, context.m_commandList, L"PathTraceEnvironmentTable");
+        ResourceStateTracker& tracker = context.m_stateTracker;
+        TrackedResource& table = m_environmentTable->GetTrackedResource();
+        // キューブは作った後は両方の読み（FW12-GPU-005）。Debug の途中の的の窓が画素の読みだけに置き直すことがあるので、読む前に戻す
+        tracker.Transition(m_renderSystem->GetEnvironmentLightingForPathTrace().GetMap().GetCube(),
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        tracker.Transition(table, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        std::array<std::uint32_t, 2> indices{};
+        indices[kEnvironmentTableCubeSlot] = m_renderSystem->GetEnvironmentLighting().GetMap().GetCubeArraySrvIndex();
+        indices[kEnvironmentTableOutputSlot] = m_environmentTable->GetUavIndex();
+        // 段 0: 行ごとの累積和
+        PathTraceEnvironmentTableCB constants;
+        if (!context.SetComputeConstants(std::as_bytes(std::span<const PathTraceEnvironmentTableCB>(&constants, 1)))) {
+            return false;
+        }
+        context.SetComputeIndices(indices);
+        context.DispatchCompute((kEnvironmentTableRowCount + kEnvironmentTableGroupSize - 1) / kEnvironmentTableGroupSize);
+        // 段 1: 周辺の累積和（段 0 の書き終わりを待つ）
+        tracker.UnorderedAccessBarrier(table);
+        constants.g_pteStage = 1;
+        if (!context.SetComputeConstants(std::as_bytes(std::span<const PathTraceEnvironmentTableCB>(&constants, 1)))) {
+            return false;
+        }
+        context.SetComputeIndices(indices);
+        context.DispatchCompute(1);
+        m_environmentTableBuildCount = environmentBuildCount;
+        return true;
     }
 
     void PathTracePass::SetOutput(PathTraceOutput output) {

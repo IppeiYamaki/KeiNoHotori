@@ -32,7 +32,7 @@ namespace Engine {
         [[nodiscard]] bool IsUsableLook(const WaterfallLook& look) {
             return IsColor01(look.m_color) && IsInRange(look.m_streakScale, kMinStreakScale, Waterfall::kMaxStrength) &&
                 IsInRange(look.m_foamStrength, 0.0f, Waterfall::kMaxStrength) && IsInRange(look.m_sprayStrength, 0.0f, Waterfall::kMaxStrength) &&
-                IsInRange(look.m_mistStrength, 0.0f, Waterfall::kMaxStrength);
+                IsInRange(look.m_mistStrength, 0.0f, Waterfall::kMaxStrength) && IsInRange(look.m_density, 0.0f, 1.0f);
         }
     } // namespace
 
@@ -57,6 +57,7 @@ namespace Engine {
         ENGINE_PROPERTY(t, "foamStrength", GetFoamStrength, SetFoamStrength).Label("滝つぼの泡の強さ", "Pool foam strength").Range(0.0, kMaxStrength).Speed(kLookDragSpeed);
         ENGINE_PROPERTY(t, "sprayStrength", GetSprayStrength, SetSprayStrength).Label("しぶきの多さ", "Spray strength").Range(0.0, kMaxStrength).Speed(kLookDragSpeed);
         ENGINE_PROPERTY(t, "mistStrength", GetMistStrength, SetMistStrength).Label("霧の多さ", "Mist strength").Range(0.0, kMaxStrength).Speed(kLookDragSpeed);
+        ENGINE_PROPERTY(t, "density", GetDensity, SetDensity).Label("覆いの濃さ", "Curtain density").Range(0.0, 1.0).Speed(kLookDragSpeed);
     }
 
     void Waterfall::SetDesc(const WaterfallDesc& desc) {
@@ -101,7 +102,7 @@ namespace Engine {
 
     void Waterfall::SetLook(const WaterfallLook& look) {
         const bool isValid = IsUsableLook(look);
-        ENGINE_ASSERT(isValid, "Waterfall look needs colors in 0 to 1, a streak scale in 0.1 to 4, and strengths in 0 to 4.");
+        ENGINE_ASSERT(isValid, "Waterfall look needs colors in 0 to 1, a streak scale in 0.1 to 4, strengths in 0 to 4, and a density in 0 to 1.");
         if (isValid) {
             m_look = look;
         }
@@ -134,6 +135,12 @@ namespace Engine {
     void Waterfall::SetMistStrength(float strength) {
         WaterfallLook look = m_look;
         look.m_mistStrength = strength;
+        SetLook(look);
+    }
+
+    void Waterfall::SetDensity(float density) {
+        WaterfallLook look = m_look;
+        look.m_density = density;
         SetLook(look);
     }
 

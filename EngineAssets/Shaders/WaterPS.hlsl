@@ -2,18 +2,22 @@
 // 深度は置かず、場面の深度（番号は g_custom。多重サンプルなら WATER_MULTISAMPLE を立てて Texture2DMS のサンプル 0）と比べて、物の後ろの画素を捨てる。
 // 色は、場面の色の写し（水を描く前の色）を屈折でずらして読み、水の深さで水の色に沈め、画面の反射（外れは空（雲入り）の反射）とフレネル、太陽のきらめき、泡を足して、
 // 混ぜずにそのまま書く（水際は、写しの色へなめらかに戻す）。最後に霞を掛ける。
+// 点光源とスポット（懐中電灯など）は、照り返しと、水の中と泡の拡散だけを足す（影は掛けない。模様は掛ける。F の川の頼みの R3。2026-12-10）。
 
 #include "WaterSurface.hlsli"
 #include "AtmosphereHaze.hlsli"
 #include "CloudShadow.hlsli"
 #include "Sky.hlsli"
+#include "PunctualLights.hlsli"
 
-// 屈折のずれ（画面の幅に対する割合の最大）、水の色に沈む速さ（透けて見える深さで、底が約 1 割になる）、水際をやわらげる深さ（m）
+// 屈折のずれ（画面の幅に対する割合の最大）、水の色に沈む速さ（透けて見える深さで、底が約 1 割になる）。
+// 水際をやわらげる深さは、水の面ごとの設定（GetWaterEdgeBlendDepth。WaterLook::m_edgeBlendDepth。既定 0.05 m。9e2w の w1）
 static const float WATER_REFRACTION_STRENGTH = 0.03f;
 static const float WATER_ABSORPTION = 2.3f;
-static const float WATER_EDGE_DEPTH = 0.05f;
 // 岸の浅い所の泡（この深さ（m）より浅いほど泡）、太陽のきらめきの鋭さと明るさ、水の反射率（フレネルの 0 度の値）
 static const float WATER_SHORE_FOAM_DEPTH = 0.3f;
+// 岸の浅い所の泡の最大の量（R4 の選び A。浅い所が一枚の膜に見えないように 0.6 から下げ、浅さの 2 乗で岸のごく近くに寄せる）
+static const float WATER_SHORE_FOAM_AMOUNT = 0.3f;
 static const float WATER_SUN_SHININESS = 400.0f;
 static const float WATER_SUN_INTENSITY = 6.0f;
 static const float WATER_FRESNEL_F0 = 0.02f;
@@ -28,6 +32,23 @@ static const float WATER_SSR_EDGE_FADE = 0.08f;
 // 滝つぼ（9e2w の c⑤）: 当たる線の効く高さの差（m。滝つぼの水面からこれより離れた水には足さない）、波立ちの強さ（泡の値 1 あたり）
 static const float WATER_IMPACT_HEIGHT_RANGE = 1.5f;
 static const float WATER_IMPACT_ROUGHNESS = 1.2f;
+// 泡（F の川の頼みの R4。2026-12-10）: 泡の多い所の波立ちの強さ（泡の量 1 あたり）、細かい粒の模様の大きさ（さざ波の模様の位置 p の何倍細かいか）と、
+// 粒が流れに乗る速さ（水の流れの何倍か）、泡の明るさ（日と周りの光に掛ける。前は 0.85 で、灰色やクリーム色に見えた）
+static const float WATER_FOAM_ROUGHNESS = 0.5f;
+static const float WATER_FOAM_GRAIN_SCALE = 22.0f;
+static const float WATER_FOAM_GRAIN_SPEED = 1.0f;
+static const float WATER_FOAM_BRIGHTNESS = 1.0f;
+// 泡の縁の揺らし（R4 の直し）: 泡の量は格子の頂点の値を三角形ごとに直線で補うので、そのまま閾で切ると縁が格子の角になる。格子の何倍の大きさの
+// ノイズで量を揺らすか（1 マスより大きく、2 マスより小さい）と、揺らす幅（泡の量の単位）
+static const float WATER_FOAM_WARP_CELLS = 1.7f;
+static const float WATER_FOAM_WARP_AMOUNT = 0.45f;
+// 泡の多い所の隙間（R4 の案 1）: 泡の模様がこの間より低い所を、量の多い所ほど水に戻す。模様の値の下の約 18 % は全く抜け、約 40 % までは薄くなる
+// （量が 1 でも平均 3 割ほどの隙間が残り、滝の区間や滝つぼの近くが一枚の膜に見えない）。量 0.5 以下は今まで通り
+static const float WATER_FOAM_GAP_LOW = 0.34f;
+static const float WATER_FOAM_GAP_HIGH = 0.46f;
+// 点光源とスポットの照り返しの鋭さと明るさ（太陽より広く柔らかい。懐中電灯の光が水面の帯に見えるように。R3）
+static const float WATER_PUNCTUAL_SHININESS = 120.0f;
+static const float WATER_PUNCTUAL_SPECULAR = 3.0f;
 
 float LoadWaterSceneDepth(int2 pixel)
 {
@@ -83,6 +104,16 @@ float GetWaterFoamPattern(float2 p, float time)
 {
     const float2 rotated = float2(p.x * 0.8f - p.y * 0.6f, p.x * 0.6f + p.y * 0.8f);
     return saturate(0.65f * GetWaterValueNoise(rotated + time * 0.15f) + 0.35f * GetWaterValueNoise(p * 2.3f - time * 0.1f));
+}
+
+// 泡の細かい粒の値（0〜1）。向きを回した 2 段の値のノイズを、1 段と同じくらいの濃淡に広げる（軸にそろった 1 段のノイズを閾で切ると、
+// マスの四角が縁に段々に出る。R4 の角ばりの直し）
+float GetWaterFoamGrain(float2 q)
+{
+    const float2 r0 = float2(q.x * 0.8f - q.y * 0.6f, q.x * 0.6f + q.y * 0.8f);
+    const float2 r1 = float2(q.x * 0.28f + q.y * 0.96f, q.y * 0.28f - q.x * 0.96f) * 1.9f + 0.41f;
+    const float n = 0.6f * GetWaterValueNoise(r0) + 0.4f * GetWaterValueNoise(r1);
+    return saturate((n - 0.5f) * 1.4f + 0.5f);
 }
 
 // 滝つぼの当たる線の泡の値（9e2w の c⑤。線までの距離で薄れる。線が無ければ 0）
@@ -208,7 +239,7 @@ float4 main(WaterVertexOut In) : SV_TARGET
     }
     const float3 toCamera = g_cameraPosition - In.WorldPosition;
     const float3 view = normalize(toCamera);
-    // 底までの道の長さと、真下の深さ（空の画素は遠い底として扱う）
+    // 底までの道の長さと、底との高さの差（視線が当たった底と水面の高さの差で、真下の厚みではない。空の画素は遠い底として扱う）
     const float3 scenePosition = g_cameraPosition + GetWaterCameraOffset(uv, sceneDepth);
     const float pathLength = sceneDepth >= 1.0f ? 1000.0f : distance(scenePosition, In.WorldPosition);
     const float verticalDepth = sceneDepth >= 1.0f ? In.Depth : max(In.WorldPosition.y - scenePosition.y, 0.0f);
@@ -229,6 +260,10 @@ float4 main(WaterVertexOut In) : SV_TARGET
     {
         slope += GetWaterWaveSlope(p * 2.7f + 0.61f, time * 2.5f) * (saturate(impactFoam) * WATER_IMPACT_ROUGHNESS);
     }
+    // 泡の量: 高さ場の泡と、岸の浅い所。泡の多い所は、細かく速い波を足して面を荒らす（面は上下させない。R4）
+    const float shoreFoam = 1.0f - saturate(verticalDepth / WATER_SHORE_FOAM_DEPTH);
+    const float foamAmount = saturate(In.Foam + shoreFoam * shoreFoam * WATER_SHORE_FOAM_AMOUNT) * GetWaterFoamStrength();
+    slope += GetWaterWaveSlope(p * 3.1f + 0.19f, time * 3.0f) * (foamAmount * WATER_FOAM_ROUGHNESS);
     const float3 normal = normalize(In.Normal + float3(-slope.x, 0.0f, -slope.y) * GetWaterWaveStrength());
 
     // 屈折: 写した色を法線でずらして読む（ずらした先が水より手前の物なら、ずらさない）
@@ -246,10 +281,28 @@ float4 main(WaterVertexOut In) : SV_TARGET
     const bool hasSky = g_roughness > 0.5f;
     const float3 ambient = hasSky ? EvaluateSkyRadiance(float3(0.0f, 1.0f, 0.0f)) : g_ambientColor.rgb;
     const float3 sunLight = g_lightColor.rgb * (saturate(toLight.y) * cloudShadow);
+    // 点光源とスポット（R3）: 平らな面への拡散（水の中と泡に使う）と、さざ波の法線での照り返し。影は掛けない。光が 0 個なら 0 を足すだけ
+    float3 punctualDiffuse = float3(0.0f, 0.0f, 0.0f);
+    float3 punctualSpecular = float3(0.0f, 0.0f, 0.0f);
+    const PunctualLightList lightList = GetPunctualLightListPS(In.WorldPosition);
+    [loop]
+    for (uint lightIndex = 0; lightIndex < lightList.count; ++lightIndex)
+    {
+        const PunctualLight light = LoadPunctualLightInListPS(lightList, lightIndex);
+        float3 toPunctual;
+        const float attenuation = ComputePunctualAttenuationPS(light, In.WorldPosition, toPunctual);
+        if (IsPunctualLightReachingPS(attenuation))
+        {
+            const float3 radiance = light.colorAndSpotCosOuter.rgb * ComputePunctualCookiePS(light, In.WorldPosition) * attenuation;
+            punctualDiffuse += radiance * saturate(toPunctual.y);
+            const float3 punctualHalf = normalize(toPunctual + view);
+            punctualSpecular += radiance * (pow(saturate(dot(normal, punctualHalf)), WATER_PUNCTUAL_SHININESS) * WATER_PUNCTUAL_SPECULAR * saturate(dot(normal, toPunctual) * 4.0f));
+        }
+    }
 
     // 水の中: 底の色に浅い所の色を掛け、道の長さで深い所の色に沈める
     const float transmittance = exp(-pathLength / max(g_baseColor.a, 0.01f) * WATER_ABSORPTION);
-    const float3 deepColor = g_emissiveColor * (ambient + sunLight * 0.3f);
+    const float3 deepColor = g_emissiveColor * (ambient + (sunLight + punctualDiffuse) * 0.3f);
     float3 color = lerp(deepColor, bottom * g_baseColor.rgb, transmittance);
 
     // 反射: 空（雲入り。地平線より下へ向く反射は、地平線の少し上で読む）とフレネル
@@ -266,23 +319,37 @@ float4 main(WaterVertexOut In) : SV_TARGET
     // 太陽のきらめき
     const float3 halfVector = normalize(toLight + view);
     color += g_lightColor.rgb * (pow(saturate(dot(normal, halfVector)), WATER_SUN_SHININESS) * WATER_SUN_INTENSITY * cloudShadow * saturate(toLight.y * 4.0f));
+    color += punctualSpecular;
 
-    // 泡: 高さ場の泡と、岸の浅い所。流れに乗せたまだらの模様で削る
-    const float foamAmount = saturate(In.Foam + (1.0f - saturate(verticalDepth / WATER_SHORE_FOAM_DEPTH)) * 0.6f) * GetWaterFoamStrength();
+    // 泡: 量（foamAmount。上で求めた）を格子より大きいノイズで揺らして縁の角を崩し（R4 の直し）、流れに乗せたまだらの模様で削り、細かい粒の模様を重ねる
+    const float2 warpPosition = In.WorldPosition.xz / (max(GetWaterCellSize(), 0.01f) * WATER_FOAM_WARP_CELLS);
+    const float warp = GetWaterValueNoise(warpPosition + time * 0.07f) * 0.6f + GetWaterValueNoise(warpPosition * 2.1f - time * 0.05f + 0.31f) * 0.4f;
+    const float shapedAmount = foamAmount > 0.0f ? saturate(foamAmount + (warp - 0.5f) * WATER_FOAM_WARP_AMOUNT) : 0.0f;
     // 泡の模様も、さざ波と同じ 2 つの位相を混ぜて流す（1 層だと、位相が巻き戻る 2 秒ごとに跳ぶ）
     const float foamPattern = lerp(GetWaterFoamPattern(p * 5.0f - flowOffset * phase0 * 2.5f, time),
                                    GetWaterFoamPattern(p * 5.0f - flowOffset * phase1 * 2.5f + 0.37f, time), blend);
-    float foam = saturate((foamAmount - (1.0f - foamPattern)) * 1.5f) * 0.85f;
+    // 細かい粒（R4）: 水と同じ速さで流れる細かいノイズ（向きを回した 2 段）を、同じ 2 つの位相で混ぜる。まだらの縁と、量の少ない所を粒に崩す
+    const float grainSpeed = WATER_FOAM_GRAIN_SCALE * WATER_FOAM_GRAIN_SPEED;
+    const float grain = lerp(GetWaterFoamGrain(p * WATER_FOAM_GRAIN_SCALE - flowOffset * (phase0 * grainSpeed)),
+                             GetWaterFoamGrain(p * WATER_FOAM_GRAIN_SCALE - flowOffset * (phase1 * grainSpeed) + 0.53f), blend);
+    // 縁はなめらかに落とし（直線の閾だと三角形の辺が見える）、中も粒で薄い所を残して、一枚の膜に見えないようにする
+    const float patch = smoothstep(0.0f, 0.7f, shapedAmount - (1.0f - foamPattern));
+    // 粒の閾の幅は、画素の大きさ（fwidth）より狭くしない（遠くで粒の縁が画素の段になってちらつかないように）
+    const float grainEdge = shapedAmount * 1.2f - (1.0f - grain);
+    const float grains = smoothstep(0.0f, max(0.35f, fwidth(grainEdge) * 1.5f), grainEdge);
+    float foam = saturate(max(patch * lerp(0.5f, 1.0f, grain), grains * 0.75f)) * 0.92f;
+    // 泡の多い所にも、まだらの模様の低い所に隙間を残す（量が多いほど強く。滝つぼの湧く泡は下で別に足すので抜けない）
+    foam *= lerp(1.0f, smoothstep(WATER_FOAM_GAP_LOW, WATER_FOAM_GAP_HIGH, foamPattern), saturate((shapedAmount - 0.5f) * 2.0f));
     if (impactFoam > 0.0f)
     {
         // 滝つぼの泡: 速く湧くまだら（流れの模様と別の位相）
         const float boilPattern = GetWaterFoamPattern(p * 3.5f + 0.23f, time * 4.0f);
         foam = max(foam, saturate((impactFoam - (1.0f - boilPattern)) * 1.5f) * 0.9f);
     }
-    color = lerp(color, (sunLight + ambient) * 0.85f, foam);
+    color = lerp(color, (sunLight + ambient + punctualDiffuse) * WATER_FOAM_BRIGHTNESS, foam);
 
     // 水際: とても浅い所は、写した色（屈折なし）へなめらかに戻す
-    color = lerp(sceneColor.Load(int3(pixel, 0)).rgb, color, saturate(verticalDepth / WATER_EDGE_DEPTH));
+    color = lerp(sceneColor.Load(int3(pixel, 0)).rgb, color, saturate(verticalDepth / GetWaterEdgeBlendDepth()));
 
     // 霞（メインの視点で、霞が on のときだけ）
     if (IsSceneAtmosphereHazeActive())

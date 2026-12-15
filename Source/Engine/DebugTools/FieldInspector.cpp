@@ -393,6 +393,9 @@ namespace Engine {
         IFieldReferenceResolver* const resolver = m_resolver;
         const bool canDropReference = m_canDropReference;
         const bool didDropReference = m_didDropReference;
+        if (m_materialShown) {
+            m_materialShown(std::const_pointer_cast<Material>(std::static_pointer_cast<const Material>(asset)));
+        }
         ++m_materialDepth;
         auto* material = const_cast<void*>(asset.get());
         static_cast<void>(Show(GetMaterialFields(), material, language, resolver));

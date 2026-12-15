@@ -163,6 +163,15 @@ namespace Engine {
         /// @brief 「場面に置く」か「選んだ物に付ける」が押されたか（読むと消える。Application が Show の後に受けて、ScenePlacement の関数を呼ぶ。9m7）。
         [[nodiscard]] std::optional<ProjectSceneAction> ConsumeSceneAction() { return std::exchange(m_sceneAction, std::nullopt); }
 
+        /// @brief Game の資産の Material の資産（<名前>.material.json）の行を左クリックで選んだか（読むと消える。同じ行を押し直しても立つ）。
+        ///        Application が Show の後に受けて、インスペクターに出す（後に選んだ方を出す。Material の資産をインスペクターで直す M1）。
+        /// @return Game の Assets からの相対パス（木の項目と同じ）
+        [[nodiscard]] std::optional<std::filesystem::path> ConsumeMaterialSelected() { return std::exchange(m_materialSelected, std::nullopt); }
+
+        /// @brief 次に木を調べ直した後に、Game の資産の根の relativePath（Assets からの相対）の行を選び、親のフォルダを開いて見える所へ送る（エディターが
+        ///        作ったファイルを見せる。作った物の名前の C2）。見つからなければ何もしない。Material の資産なら、左クリックと同じくインスペクターに出す頼みも置く（M1）。
+        void SelectGameAsset(const std::filesystem::path& relativePath);
+
         /// @brief 既定のエディターの設定の名前（settings.json の debug.codeEditor。"auto"、"visualstudio:<大きい版>"、"vscode"、"notepad"）を渡す（Application が作った後に呼ぶ）。
         void SetCodeEditorSetting(std::string setting) { m_codeEditorSetting = std::move(setting); }
 
@@ -181,6 +190,28 @@ namespace Engine {
         /// @param saveCurrentScene 今の場面を保存する（保存できたら true）
         /// @param createSceneFile  名前を打って Scene のファイルを作る
         void SetSceneFileActions(std::function<bool()> saveCurrentScene, std::function<void()> createSceneFile);
+
+        /// @brief 保存していない Material の資産（Assets からの相対パス）を置く。木の行の名前の後ろに「 *」を出す（Application が 1 秒ごとに置く。M3。計画の問 6 の A）。
+        void SetUnsavedMaterialAssets(const std::vector<std::filesystem::path>& paths);
+
+        /// @brief 「作る → Material」の口を置く（Application が作った後に呼ぶ。作った物の名前の C3）。
+        /// @param createMaterialFile 名前を打って Material の資産を作る
+        /// @param canCreate          押せるか（停止の間で、書ける時）
+        void SetMaterialCreator(std::function<void()> createMaterialFile, std::function<bool()> canCreate) {
+            m_createMaterialFile = std::move(createMaterialFile);
+            m_canCreateMaterialFile = std::move(canCreate);
+        }
+
+        /// @brief 「作る → C++ の Component」の口を置く（Application が作った後に呼ぶ。作った物の名前の C4）。
+        /// @param createComponentFile 名前を打って、雛形の .cpp を書き、Game の .vcxproj に足す
+        /// @param canCreate           押せるか（書く場所とプロジェクトのファイルがある時）
+        void SetComponentCreator(std::function<void()> createComponentFile, std::function<bool()> canCreate) {
+            m_createComponentFile = std::move(createComponentFile);
+            m_canCreateComponentFile = std::move(canCreate);
+        }
+
+        /// @brief ファイルを既定のコードのエディターで開く（作った C++ の Component を開く。エディターが見つからなければ Warn を出して開かない。C4）。
+        void OpenInDefaultCodeEditor(const std::filesystem::path& file);
 
         /// @brief Game の資産の .prefab.json のダブルクリックで、プレハブの編集の場面を開く口を置く（エンジン化の E2 ⑥）。
         void SetPrefabOpener(std::function<void(const std::filesystem::path&)> openPrefab) { m_openPrefab = std::move(openPrefab); }
@@ -266,6 +297,15 @@ namespace Engine {
         /// @brief 木の行のダブルクリックと右クリックを受ける（直前の項目が、その行の TreeNodeEx）。
         void HandleTreeItemInput(std::size_t rootIndex, std::size_t entryIndex, DebugLanguage language);
 
+        /// @brief 「作る >」のメニューを出す（Game の資産の根の行の右クリックと、木の何も無い所の右クリックの両方。BeginPopup の中で呼ぶ。作った物の名前の C2）。
+        void ShowCreateMenu(DebugLanguage language);
+
+        /// @brief 木の何も無い所の右クリックのメニュー（Game の資産の根の操作: 作る・更新・エクスプローラーで開く。木の枠の中で呼ぶ。作った物の名前の C2）。
+        void ShowTreeBackgroundMenu(DebugLanguage language);
+
+        /// @brief SelectGameAsset の頼みを、調べ直した木に当てる（窓の Begin の中で、調べ直しの後に呼ぶ）。
+        void ApplyPendingAssetSelect();
+
         /// @brief ファイルかフォルダの右クリックのメニューの中身を出す（BeginPopup の中で呼ぶ）。
         void ShowFileContextMenu(std::size_t rootIndex, std::size_t entryIndex, DebugLanguage language);
 
@@ -327,15 +367,25 @@ namespace Engine {
         std::function<bool()> m_canOpenSceneFile;                      ///< その口を押せるか
         std::function<bool()> m_saveCurrentScene;                      ///< 今の場面を保存する口（SetSceneFileActions。エンジン化の E2 ⑤）
         std::function<void()> m_createSceneFile;                       ///< 「作る → Scene」の口
+        std::function<void()> m_createMaterialFile;                    ///< 「作る → Material」の口（SetMaterialCreator。C3）
+        std::function<bool()> m_canCreateMaterialFile;                 ///< その口を押せるか
+        std::function<void()> m_createComponentFile;                   ///< 「作る → C++ の Component」の口（SetComponentCreator。C4）
+        std::function<bool()> m_canCreateComponentFile;                ///< その口を押せるか
+        std::vector<std::filesystem::path::string_type> m_unsavedMaterialKeys; ///< 保存していない Material の資産の鍵（SetUnsavedMaterialAssets。M3）
         std::function<void(const std::filesystem::path&)> m_openPrefab; ///< プレハブの編集の場面を開く口（SetPrefabOpener。エンジン化の E2 ⑥）
         bool m_isRevealScenesPending = false;                          ///< 次に出すときに、窓を前に出して Scenes のフォルダを選ぶ（RevealScenesFolder）
         std::optional<Selection> m_revealEntry;                        ///< 1 回だけ開いて見せるフォルダ（RevealScenesFolder）
+        std::optional<std::filesystem::path> m_pendingAssetSelect;     ///< 次に調べ直した後に選ぶ、Game の資産の相対パス（SelectGameAsset。C2）
+        std::size_t m_revealFileRoot = 0;                              ///< 1 回だけ見せる行の根の番号（SelectGameAsset）
+        std::vector<std::size_t> m_revealFileAncestors;                ///< その行の先祖のフォルダ（出すときに 1 回だけ開く）
+        std::optional<std::size_t> m_revealFileEntry;                  ///< 1 回だけ見える所へ送る行
         std::optional<std::size_t> m_selectedSceneItem;                 ///< 選んでいる場面の項目の番号（ファイルかフォルダを選んでいる間は空）
         bool m_isEnabled = true;                                        ///< 窓を出すか（起動時は出す）
         bool m_hasScanned = false;                                      ///< フォルダを調べたか（窓が初めて見えたときに調べる）
         bool m_isShaderReloadRequested = false;                         ///< 「シェーダーを読み直す（F5）」が押された（ConsumeShaderReloadRequest で消える）
         ProjectSceneContext m_sceneContext;                             ///< 場面の今の様子（Application が毎フレーム渡す。9m7）
         std::optional<ProjectSceneAction> m_sceneAction;                ///< 押された、場面への操作（ConsumeSceneAction で消える。9m7）
+        std::optional<std::filesystem::path> m_materialSelected;        ///< 左クリックで選んだ Material の資産（ConsumeMaterialSelected で消える。M1）
         PlacementShader m_placementShader = PlacementShader::Automatic; ///< 「場面に置く」の隣の選びの値（窓を閉じても、アプリを閉じるまで残る）
         std::optional<std::vector<CodeEditor>> m_codeEditors;           ///< 見つけたエディター（初めて要ったときに探す。レーン J）
         std::string m_codeEditorSetting = std::string(kCodeEditorAuto); ///< 既定のエディターの設定の名前（settings.json の debug.codeEditor）

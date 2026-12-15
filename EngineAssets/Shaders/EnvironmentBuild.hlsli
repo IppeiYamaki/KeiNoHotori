@@ -1,10 +1,11 @@
 // 空から作る環境の光（9e1c）の、作る側の計算シェーダー（EnvironmentPrefilterCS と EnvironmentHarmonicsCS）が共有する物。空の式（Sky.hlsli の
-// EvaluateSkyRadiance。太陽の円は入れない）、キューブマップの面と向きの対応、GGX の分布に沿った半ベクトルの角、軸のまわりに点を並べる 2 本の向き、
+// EvaluateSkyRadiance。太陽の円は入れない）、キューブマップの面と向きの対応（CubeMapFace.hlsli）、GGX の分布に沿った半ベクトルの角、軸のまわりに点を並べる 2 本の向き、
 // 球の上の一様な点、自分の定数（b12）。
 // 値の単位は空の色のまま（線形。露出を掛けた空と地面の明るさ）。拡散の球面調和は、評価すると「環境光の色」と同じ単位になるように書く（Environment.hlsli）。
 #ifndef ENGINE_ENVIRONMENT_BUILD_HLSLI
 #define ENGINE_ENVIRONMENT_BUILD_HLSLI
 
+#include "CubeMapFace.hlsli"
 #include "Environment.hlsli"
 #include "Sky.hlsli"
 
@@ -18,24 +19,6 @@ cbuffer EnvironmentBuildBuffer : register(b12)
 };
 
 static const float ENVIRONMENT_PI = 3.14159265f;
-
-// キューブマップの面（D3D の並び: +X、−X、+Y、−Y、+Z、−Z）と、面の中の位置（0〜1。左上が 0、v は下へ増える）から、ワールドの向き（長さ 1）を作る。
-// D3D の面の選び方（向きの成分の絶対値が一番大きい軸で面を選び、残りの 2 成分を面の中の位置にする）の逆
-float3 GetCubeMapDirection(uint face, float2 position)
-{
-    const float2 st = position * 2.0f - 1.0f; // −1〜1（s は右へ、t は下へ増える）
-    float3 direction;
-    switch (face)
-    {
-    case 0: direction = float3(1.0f, -st.y, -st.x); break;
-    case 1: direction = float3(-1.0f, -st.y, st.x); break;
-    case 2: direction = float3(st.x, 1.0f, st.y); break;
-    case 3: direction = float3(st.x, -1.0f, -st.y); break;
-    case 4: direction = float3(st.x, -st.y, 1.0f); break;
-    default: direction = float3(-st.x, -st.y, -1.0f); break;
-    }
-    return normalize(direction);
-}
 
 // Hammersley の点（index 番目 / count 個。x は等間隔の数、y は index の 32 ビットを逆に並べて 2 の 32 乗で割った数。どちらも 0 以上 1 未満）
 float2 GetHammersleyPoint(uint index, uint count)

@@ -65,7 +65,11 @@ namespace Engine {
         // 途中の的の窓に、山の段を深度として出す（段が無いフレームと、その段の無い大きさでは出さない）
         for (std::size_t i = 0; i < kDebugMips.size(); ++i) {
             renderSystem.RegisterDebugTarget({ std::format("HiZ mip {}", kDebugMips[i]), DebugTargetViewMode::Depth, [this, i] {
-                                                  ViewPyramid& v = m_views[static_cast<std::size_t>(RenderViewId::Main)];
+                                                  ViewPyramid& view = m_views[static_cast<std::size_t>(RenderViewId::Main)];
+                                                  if (view.m_latest < 0) {
+                                                      return DebugTargetSource{};
+                                                  }
+                                                  Pyramid& v = view.m_pyramids[static_cast<std::size_t>(view.m_latest)];
                                                   if (v.m_pyramid.m_resource == nullptr || !v.m_debugSrvs[i].IsValid()) {
                                                       return DebugTargetSource{};
                                                   }
@@ -80,7 +84,11 @@ namespace Engine {
     void HiZPass::Finalize() {
         if (m_device != nullptr) {
             for (ViewPyramid& view : m_views) {
-                ReleasePyramid(view);
+                for (Pyramid& pyramid : view.m_pyramids) {
+                    ReleasePyramid(pyramid);
+                }
+                view.m_latest = -1;
+                view.m_isFrameValid = false;
             }
         }
         m_buildDepthShader.reset();
@@ -97,7 +105,24 @@ namespace Engine {
 
     const HiZFrame* HiZPass::FindViewFrame(const RenderContext& context) const {
         const auto index = static_cast<std::size_t>(context.m_viewFrame.m_id);
-        return index < m_views.size() && m_views[index].m_isFrameValid ? &m_views[index].m_frame : nullptr;
+        if (index >= m_views.size() || !m_views[index].m_isFrameValid || m_views[index].m_latest < 0) {
+            return nullptr;
+        }
+        return &m_views[index].m_pyramids[static_cast<std::size_t>(m_views[index].m_latest)].m_frame;
+    }
+
+    const HiZFrame* HiZPass::FindLatestFrame(const RenderContext& context) const {
+        const auto index = static_cast<std::size_t>(context.m_viewFrame.m_id);
+        if (index >= m_views.size() || m_views[index].m_latest < 0) {
+            return nullptr;
+        }
+        const Pyramid& pyramid = m_views[index].m_pyramids[static_cast<std::size_t>(m_views[index].m_latest)];
+        return pyramid.m_pyramid.m_resource != nullptr ? &pyramid.m_frame : nullptr;
+    }
+
+    const TrackedResource& HiZPass::GetPyramid() const {
+        const ViewPyramid& view = m_views[static_cast<std::size_t>(RenderViewId::Main)];
+        return view.m_pyramids[static_cast<std::size_t>(view.m_latest < 0 ? 0 : view.m_latest)].m_pyramid;
     }
 
     void HiZPass::Draw(RenderContext& context) {
@@ -105,8 +130,11 @@ namespace Engine {
         if (viewIndex >= m_views.size()) {
             return;
         }
-        ViewPyramid& v = m_views[viewIndex];
-        v.m_isFrameValid = false;
+        ViewPyramid& viewPyramid = m_views[viewIndex];
+        viewPyramid.m_isFrameValid = false;
+        // 最後に作った方でない 1 枚に作る（最後に作った山は、MS の道の遮蔽の 2 段目が前のフレームの山として読む。DOD-2 の ⑪）
+        const int target = viewPyramid.m_latest == 0 ? 1 : 0;
+        Pyramid& v = viewPyramid.m_pyramids[static_cast<std::size_t>(target)];
         ENGINE_ASSERT(m_renderSystem != nullptr, "HiZPass is not initialized.");
         // 試す物が無いフレームと、遮蔽の試しを切ってあるフレームは作らない（GPU の時間を使わない）。試す物は、メインの視点の草木と、その視点の遮蔽の候補
         const bool hasVegetation = context.m_viewFrame.m_id == RenderViewId::Main && !context.m_frame.m_queue.GetVegetationItems().empty();
@@ -184,10 +212,12 @@ namespace Engine {
         }
         v.m_frame.m_params = *params;
         v.m_frame.m_srvIndex = v.m_pyramidSrv.m_index;
-        v.m_isFrameValid = true;
+        v.m_frame.m_pyramid = &v.m_pyramid;
+        viewPyramid.m_latest = target;
+        viewPyramid.m_isFrameValid = true;
     }
 
-    bool HiZPass::CreatePyramid(ViewPyramid& view, std::uint32_t width, std::uint32_t height, std::uint32_t mipCount) {
+    bool HiZPass::CreatePyramid(Pyramid& view, std::uint32_t width, std::uint32_t height, std::uint32_t mipCount) {
         ENGINE_ASSERT(m_device != nullptr, "HiZPass::CreatePyramid is called before Initialize.");
         ReleasePyramid(view);
         ID3D12Device* const device = m_device->GetDevice();
@@ -255,7 +285,7 @@ namespace Engine {
         return true;
     }
 
-    void HiZPass::ReleasePyramid(ViewPyramid& view) {
+    void HiZPass::ReleasePyramid(Pyramid& view) {
         ENGINE_ASSERT(m_device != nullptr, "HiZPass::ReleasePyramid is called before Initialize.");
         const auto free = [this](GpuDescriptor& descriptor) {
             if (descriptor.IsValid()) {
@@ -277,6 +307,6 @@ namespace Engine {
         view.m_baseWidth = 0;
         view.m_baseHeight = 0;
         view.m_mipCount = 0;
-        view.m_isFrameValid = false;
+        view.m_frame = HiZFrame{};
     }
 } // namespace Engine

@@ -10,6 +10,7 @@
 #include "Engine/Render/GpuParticlePass.h"
 #include "Engine/Render/HiZPass.h"
 #include "Engine/Render/LightningPass.h"
+#include "Engine/Render/MotionVectorPass.h"
 #include "Engine/Render/OpaqueLatePass.h"
 #include "Engine/Render/OpaquePass.h"
 #include "Engine/Render/OutlinePass.h"
@@ -68,6 +69,8 @@ namespace Engine {
         // 深度の山は不透明の物の後・草木の前（草木のカリングと遮蔽のカリングの 2 段目が、同じフレームの山で隠れた物を外す。DOD-2 の ⑦ と ⑧'）
         auto hiZPass = std::make_unique<HiZPass>(sceneTarget, &occlusion);
         const HiZPass& hiZ = *hiZPass;
+        // MS の道の遮蔽の 1 段目は、前のフレームの山を引く（DOD-2 の ⑪）
+        occlusion.SetHiZPass(&hiZ);
         if (!renderSystem.AddPass(std::move(hiZPass))) {
             return false;
         }
@@ -76,6 +79,10 @@ namespace Engine {
             return false;
         }
         if (!renderSystem.AddPass(std::make_unique<VegetationPass>(&hiZ))) {
+            return false;
+        }
+        // モーションベクトル（TAA の t1）: 不透明の物と草木の後・空の前（場面の深度を読み、速度の的に描いて、場面の的に戻す）。速度の的が要るフレームだけ描く
+        if (!renderSystem.AddPass(std::make_unique<MotionVectorPass>(sceneTarget))) {
             return false;
         }
         if (!renderSystem.AddPass(std::make_unique<SkyPass>())) {

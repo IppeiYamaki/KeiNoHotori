@@ -85,5 +85,9 @@ namespace Engine {
         std::uint16_t m_orderInLayer = 0;
         bool m_isShadowCastingEnabled = true;
         bool m_isShadowReceivingEnabled = true;
+        // 前のフレームのワールド行列の覚え（RenderItem::m_previousWorld。モーションベクトル。TAA の t1）。Submit は const で、描く物の値だけを覚えるので mutable
+        mutable Matrix m_lastSubmittedWorld;        ///< 最後に積んだフレームのワールド行列
+        mutable Matrix m_previousWorld;             ///< 最後に積んだフレームの「前のフレームのワールド行列」
+        mutable std::uint64_t m_lastSubmitFrame = 0; ///< 最後に積んだフレームの番号（Time::GetFrameCount + 1。0 は積んだ事が無い）
     };
 } // namespace Engine

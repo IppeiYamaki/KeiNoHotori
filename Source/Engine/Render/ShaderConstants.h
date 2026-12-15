@@ -294,9 +294,20 @@ namespace Engine {
         float g_vegetationShadowDistance = 0.0f;   ///< 草木の影の距離（ビューの深さ。これより遠い画素は草木の影なし。最後の 1 割で薄める。T1）
         Vector3 g_environmentAmbientBoost = { 0.0f, 0.0f, 0.0f }; ///< 空から作る環境の光が on のフレームに、環境の拡散へ足す色（雷の明るさ。シェーダーの値。off のフレームと雷の無いフレームは 0。天気の見た目の w4 の直し）
         float g_pad30 = 0.0f;
+        /// 前のフレームの view-projection（モーションベクトル。TAA の t1。RenderSystem が視点ごとに覚えた物。前が無いフレーム（最初、描かなかったフレームの後、出力の大きさが
+        /// 変わった）は g_viewProjection と同じで、カメラの動きは 0。ジッターは入れない）
+        Matrix g_previousViewProjection;
+        /// 今のクリップ空間（NDC の xy と深度、w = 1）→ 前のフレームのクリップ空間（逆の g_viewProjection × g_previousViewProjection。MotionVectorPass の全画面の段が、
+        /// 深度から前の位置を求める。前が無いフレームは単位行列に近い）
+        Matrix g_motionVectorReprojection;
+        std::uint32_t g_previousWorldTableIndex = 0;  ///< 前の world の列（物の表と同じ番号で引く float4x3 の並び。RenderSystem::Draw が、頼まれたフレームだけ書く）を読む生の SRV の枡の番号
+        std::uint32_t g_previousWorldTableOffset = 0; ///< 前の world の列の頭（その SRV の頭からのバイト）。頼まれていないフレームは 0 で、読まない
+        float g_pad35 = 0.0f;                         ///< パディングの名前は、全部の cbuffer で重ねない（次は g_pad38 から）
+        float g_pad36 = 0.0f;
     };
-    static_assert(sizeof(FrameCB) == 640 && offsetof(FrameCB, g_fogDensity) == 576 && offsetof(FrameCB, g_fogColor) == 592 && offsetof(FrameCB, g_vegetationShadowCascadeCount) == 616 &&
-                      offsetof(FrameCB, g_vegetationShadowDistance) == 620 && offsetof(FrameCB, g_environmentAmbientBoost) == 624,
+    static_assert(sizeof(FrameCB) == 784 && offsetof(FrameCB, g_fogDensity) == 576 && offsetof(FrameCB, g_fogColor) == 592 && offsetof(FrameCB, g_vegetationShadowCascadeCount) == 616 &&
+            offsetof(FrameCB, g_vegetationShadowDistance) == 620 && offsetof(FrameCB, g_environmentAmbientBoost) == 624 && offsetof(FrameCB, g_previousViewProjection) == 640 &&
+            offsetof(FrameCB, g_motionVectorReprojection) == 704 && offsetof(FrameCB, g_previousWorldTableIndex) == 768,
         "Common.hlsli's FrameBuffer must be updated together.");
 
     /// @brief 1 つの視点で描く霧の箱の数の上限（カメラに近い箱を選ぶ。天気の見た目の w3）。
@@ -373,7 +384,7 @@ namespace Engine {
         float g_shadeShift = 0.0f;             ///< MToon の陰の境目のずれ（−1〜1）
         float g_shadeToony = 0.0f;             ///< MToon の陰の境目の硬さ（0〜1。1 で段）
         float g_indirectLightIntensity = 0.0f; ///< MToon の環境の光の向きの強さ（0 で上と下の平均、1 で法線の向き）
-        float g_pad24 = 0.0f;                  ///< パディングの名前は、全部の cbuffer で重ねない（次は g_pad35 から）
+        float g_pad24 = 0.0f;                  ///< パディングの名前は、全部の cbuffer で重ねない（次は g_pad38 から）
         float g_pad25 = 0.0f;
         // 濡れの見え方（Material::GetWetnessResponse。標準の Pbr・Lit・Toon のシェーダーが、物の表の濡れ（ObjectData::m_wetness）に合わせて掛ける。濡れ 0 の物の
         // 色は変わらない。SurfaceWetness.hlsli。濡れの仕組みの wt0）
@@ -420,6 +431,12 @@ namespace Engine {
     };
     static_assert(sizeof(ShadowCasterCB) == 64);
 
+    /// @brief 前の world の列の 1 つ分（物の表と同じ番号で引く。行優先の行列の 0〜2 列を、列ごとに float4 で持つ。4 列目は (0, 0, 0, 1)。MotionVector.hlsli が読む。TAA の t1）
+    struct PreviousWorldEntry {
+        std::array<Vector4, 3> m_columns{};
+    };
+    static_assert(sizeof(PreviousWorldEntry) == 48);
+
     struct alignas(16) PostEffectCB {
         float g_bloomThreshold = 0.0f;                   ///< RGB の最大がこれを超えた分だけが光る（PostEffectSettings::m_bloomThreshold）
         float g_bloomIntensity = 0.0f;                   ///< 合成でブルームに掛ける強さ（ブルームを描かないフレームは 0）
@@ -445,9 +462,9 @@ namespace Engine {
 
     /// @note 空の値は、SkyPass が SkySettings（SkyComponent の値）と光（LightData）から、画素ごとに要らない分を前もって計算して入れ、AtmosphereTables が表の番号と
     ///       新しい空の欄を足す。並びは float4x4 1 つと、16 バイトの 10 組（9e2w の b② で雲の 2 組を、d で体積の雲の 1 組を足し、詰め物 g_pad34 を使った。前の詰め物 g_pad26 は d で欄にした。a⑥ で古い空の式の 4 つの欄と g_pad20・g_pad21 を消した。
-    ///       詰め物の名前は全部の cbuffer で重ねない。g_pad31〜g_pad33 は LightCB（9e5b）が、g_pad34 は SkyCB（9e2w の d）が、g_pad27 は PostEffectCB（9e5c）が、g_pad28・g_pad29 は FrameCB（天気の w3。T1 で草木の影の欄にして空いた）が、g_pad30 は FrameCB（雷の環境の上乗せ）が、g_pad23 は AtmosphereBuildCB が、g_pad24・g_pad25 は
+    ///       詰め物の名前は全部の cbuffer で重ねない。g_pad31〜g_pad33 は LightCB（9e5b）が、g_pad34 は SkyCB（9e2w の d）が、g_pad27 は PostEffectCB（9e5c）が、g_pad28・g_pad29 は FrameCB（天気の w3。T1 で草木の影の欄にして空いた）が、g_pad30 は FrameCB（雷の環境の上乗せ）が、g_pad35・g_pad36 は FrameCB（TAA の t1）が、g_pad23 は AtmosphereBuildCB が、g_pad24・g_pad25 は
     ///       MaterialCB（9m4）が使っている（g_pad16〜g_pad18 は前に LightCB が、g_pad20・g_pad21 は前に SkyCB が、g_pad19 は 9e5c の前に PostEffectCB が使っていた名前。g_pad22 は 9e2w の a⑤ で、g_pad26 は d で欄にした）ので、
-    ///       要るときは g_pad35 から使う）。
+    ///       要るときは g_pad38 から使う）。
     ///       空から作る環境の光（9e1c）の計算シェーダーは、同じ SkyCB を b7 で受け、太陽の円の 4 つ（g_skyKmESun、g_skySunPhaseExponent、g_skySunColor、
     ///       g_skySunConvergence）と、星・月の円盤・暗い所の下限を読まない（作り直すかを決める IsSameSkyEnvironment が比べる欄は SkyPass.h に書く）。
     struct alignas(16) SkyCB {
@@ -485,7 +502,7 @@ namespace Engine {
         float g_skyVolumetricCloudOffsetX = 0.0f;            ///< カメラの水平の位置から、風で流れた分を引いたずれ（km。環境の光の比べには入れない）
         float g_skyVolumetricCloudOffsetZ = 0.0f;
         float g_skyCloudLayerDepth = 0.0f;                   ///< 体積の雲の、雲底から雲頂までの厚み（km）
-        float g_pad34 = 0.0f;                                ///< パディングの名前は、全部の cbuffer で重ねない（g_pad31〜g_pad33 は LightCB。次は g_pad35 から）
+        float g_pad34 = 0.0f;                                ///< パディングの名前は、全部の cbuffer で重ねない（g_pad31〜g_pad33 は LightCB。次は g_pad38 から）
     };
     static_assert(sizeof(SkyCB) == 224);
 
@@ -562,8 +579,8 @@ namespace Engine {
     ///       箱の番号を出す）。箱を使わない視点（見えている光が kMaxUnclusteredPunctualLights 個以下の視点、透視投影でない視点、Debug の窓の確かめ用の
     ///       切り替え）は、印 kLightClusterFlagAllLights を立てる。
     ///       影を落とす光（9e5b）の枠の記録（PunctualShadowRecord）も、同じ SRV の中の位置で渡す。影の絵は、別の SRV の枡の番号で渡す。
-    ///       詰め物は g_pad31〜g_pad33（g_pad16 は 9e5b で影の絵の番号にした。g_pad17 と g_pad18 は空いた。g_pad27 は PostEffectCB。g_pad28・g_pad29 は T1 で空いた。g_pad30 は FrameCB。
-    ///       g_pad34 は SkyCB。次の cbuffer の詰め物は g_pad35 から）。
+    ///       詰め物は g_pad31〜g_pad33（g_pad16 は 9e5b で影の絵の番号にした。g_pad17 と g_pad18 は空いた。g_pad27 は PostEffectCB。g_pad28・g_pad29 は T1 で空いた。g_pad30・g_pad35・g_pad36 は FrameCB。g_pad37 は MeshletCB にあったが、DOD-2 の ⑫b で g_meshletDebugOffset にした。
+    ///       g_pad34 は SkyCB。次の cbuffer の詰め物は g_pad38 から）。
     struct alignas(16) LightCB {
         std::uint32_t g_punctualLightCount = 0;          ///< この視点で使う光の数（0〜kMaxVisiblePunctualLights）
         std::uint32_t g_punctualLightBufferIndex = 0;    ///< 光の記録と、箱の表と、光の番号の列を読む生の SRV の枡の番号（リング全体の SRV）
@@ -590,13 +607,22 @@ namespace Engine {
     // Graphics は Render を include できないため）。HLSL の MESHLET_MAX_VERTICES、MESHLET_MAX_TRIANGLES、MESHLET_NO_BUFFER（Common.hlsli）と同じ値にする
     static_assert(kMeshletMaxVertices == 64 && kMeshletMaxTriangles == 126 && kMeshletNoBuffer == 0xFFFFFFFFu, "Common.hlsli's MESHLET_* must be updated together.");
 
-    /// @note メッシュシェーダーが引く物（7b）。OutlinePass が、メッシュシェーダーで描く要求ごとに書く（MaterialCB と同じく、リングに書くルート CBV）。番号は GpuDescriptorHeap の枡の番号で、
-    ///       シェーダーは ResourceDescriptorHeap[番号] の ByteAddressBuffer で読む（Meshlet.hlsli）。詰め物は無い（次の cbuffer の詰め物は g_pad35 から）。
+    /// @brief モデルのメッシュシェーダーの道の増幅シェーダー（ModelAS）のグループ 1 つが受け持つ塊の数（HLSL の MODEL_AS_GROUP_SIZE。ModelMeshlet.hlsli）。
+    ///        RenderItemDrawer が DispatchMesh の x を、サブメッシュの塊の数をこれで割って切り上げた数にする（DOD-2 の ⑩）。
+    inline constexpr std::uint32_t kModelMeshletsPerAmplificationGroup = 32;
+
+    /// @brief MeshletCB::g_meshletCullFlags の印（HLSL の MESHLET_CULL_*。Common.hlsli）。増幅シェーダー（ModelAS。DOD-2 の ⑩）が塊を捨てる試し。
+    inline constexpr std::uint32_t kMeshletCullFrustum = 1u; ///< 塊の囲む球を視錐台の 6 面で試す
+    inline constexpr std::uint32_t kMeshletCullCone = 2u;    ///< 塊の法線の錐で、全部の三角形が裏を向く塊を捨てる（裏を消す Material だけ。鏡の物はシェーダーが外す）
+
+    /// @note メッシュシェーダーが引く物（7b）。OutlinePass と RenderItemDrawer（モデルの道。DOD-2 の ⑩）が、メッシュシェーダーで描く要求ごとに書く（MaterialCB と同じく、
+    ///       リングに書くルート CBV）。番号は GpuDescriptorHeap の枡の番号で、シェーダーは ResourceDescriptorHeap[番号] の ByteAddressBuffer で読む（Meshlet.hlsli）。
+    ///       モデルの道の増幅シェーダーも読む（ルートの visibility は ALL）。
     struct alignas(16) MeshletCB {
         std::uint32_t g_meshletVertexBufferIndex = 0;                ///< 頂点バッファ（VertexPositionNormalTexture の並び）の生の SRV の枡の番号
         std::uint32_t g_meshletOutlineScaleIndex = kMeshletNoBuffer; ///< 頂点ごとの輪郭線の倍率（float の並び）の生の SRV（倍率を持たない Mesh は kMeshletNoBuffer で、1.0 を読む）
         std::uint32_t g_meshletOutlineNormalIndex = 0;               ///< 輪郭線の平均した法線（VertexOutlineNormal の並び）の生の SRV
-        std::uint32_t g_meshletTableIndex = 0;                       ///< メッシュレットのバッファ（[メッシュレットの表 | 頂点の番号 | 三角形]）の生の SRV
+        std::uint32_t g_meshletTableIndex = 0;                       ///< メッシュレットのバッファ（[メッシュレットの表 | 頂点の番号 | 三角形 | 境界]）の生の SRV
         std::uint32_t g_meshletVertexIndexOffset = 0;                ///< メッシュレットのバッファの中の、頂点の番号の表の頭（バイト）
         std::uint32_t g_meshletTriangleOffset = 0;                   ///< メッシュレットのバッファの中の、三角形の表の頭（バイト）
         std::uint32_t g_meshletFirst = 0;                            ///< 描くサブメッシュの最初のメッシュレットの番号（SV_GroupID に足す）
@@ -605,6 +631,12 @@ namespace Engine {
         std::uint32_t g_meshletMorphOffsetIndex = kMeshletNoBuffer;  ///< 頂点モーフの差分を写した UploadRing の生の SRV（差分の無い物は kMeshletNoBuffer で、0 を読む）
         std::uint32_t g_meshletMorphOffsetByteOffset = 0;            ///< リングの頭からの、差分の列の位置（バイト）
         std::uint32_t g_meshletMorphOffsetByteSize = 0;              ///< 差分の列の大きさ（バイト。頂点の数 × 12。シェーダーはこの外を 0 にする。差分の無い物は 0）
+        std::uint32_t g_meshletBoundsOffset = 0;                     ///< メッシュレットのバッファの中の、境界の表（MeshletBounds の並び）の頭（バイト。DOD-2 の ⑩）
+        std::uint32_t g_meshletCullFlags = 0;                        ///< 増幅シェーダーが塊を捨てる試し（kMeshletCullFrustum | kMeshletCullCone。0 なら全部の塊を描く）
+        std::uint32_t g_meshletOcclusionIndex = kMeshletNoBuffer;    ///< 遮蔽の試しの値（MeshletOcclusionGpu）の、リング（物の表と同じバッファ）の頭からの位置（DOD-2 の ⑪。kMeshletNoBuffer なら試さない。影と輪郭線は試さない）
+        std::uint32_t g_meshletDebugOffset = kMeshletNoBuffer;       ///< Debug の塊（MeshletDebugGpu。数え札と止めた視点）の、リング（物の表と同じバッファ）の頭からの位置（DOD-2 の ⑫b。Debug の構成のメインの視点だけ。ほかは kMeshletNoBuffer）
     };
-    static_assert(sizeof(MeshletCB) == 48);
+    static_assert(sizeof(MeshletCB) == 64 && offsetof(MeshletCB, g_meshletBoundsOffset) == 48 && offsetof(MeshletCB, g_meshletOcclusionIndex) == 56 &&
+                      offsetof(MeshletCB, g_meshletDebugOffset) == 60,
+        "Common.hlsli's MeshletBuffer must be updated together.");
 } // namespace Engine

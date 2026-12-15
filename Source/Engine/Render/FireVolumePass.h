@@ -22,6 +22,8 @@ namespace Engine {
     /// @brief 体積の火の流体を GPU で計算し、体積を描くパス（LT12 の plan09/final_photo_fire.md の F1・F2）。Debug では断面も描く。
     /// @note  格子の 3D テクスチャは、火の要求が初めて積まれたフレームの前（PrepareFrame）に作る。火の無いアプリは GPU のメモリーを使わない。
     ///        Draw は視点ごとに呼ばれるが、計算は要求の番号（m_stepSerial）ごとに 1 回だけ流す。火の箱が見えない視点では流さない。
+    ///        計算の刻みは Component の値（既定 30 回/秒）。描くときは、1 つ前の刻みの場（m_scalars[1]。温度・燃料・煙を運ぶ段だけが書く）と今の場を、
+    ///        刻みの間の進み（FireVolumeItem::m_stepBlend）で混ぜる（2026-12-10）。
     ///        1 フレームに描く火は 1 つ（2 つ目の要求は Warn を 1 回出して無視する）。
     ///        描き方（F2）: 場面の深度をカメラからの距離に写し（全解像度）、半分の解像度で火の箱の中を歩いて温度から光る色を足し（黒体の色の表。発光だけ）、
     ///        深度を見た 4 点の混ぜで全解像度へ戻して、場面の的へ加算で足す（ブルームは PostEffectPass がそのまま掛ける）。場面の的に描かないフレーム
@@ -62,15 +64,15 @@ namespace Engine {
         [[nodiscard]] bool CreateGrid();
         /// @brief 格子を 0 にする。
         void RecordClear(RenderContext& context);
-        /// @brief 刻みを 1 つ進める。
-        void RecordStep(RenderContext& context, const FireVolumeStepCB& constants);
+        /// @brief 刻みを 1 つ進める（圧力は pressureIterations 回解く）。
+        void RecordStep(RenderContext& context, const FireVolumeStepCB& constants, std::uint32_t pressureIterations);
         /// @brief 断面を描く（Debug の欄で選んだときだけ）。
         void DrawSlice(RenderContext& context, const FireVolumeItem& item);
 
         /// @brief 前の熱の読み戻しが済んでいれば Component の入れ物へ書き（どの視点でも）、shouldRecord なら新しい頼みを出す（刻みを進めた視点だけ。H4）。
         void UpdateHeat(RenderContext& context, const FireVolumeItem& item, bool shouldRecord);
 
-        /// @brief 火の粉を進める（刻みを進めたときだけ。H5）。
+        /// @brief 火の粉を進める（フレームごとに 1 回。経った時間は FireVolumeItem::m_frameSeconds。H5）。
         void UpdateSparks(RenderContext& context, const FireVolumeItem& item);
 
         /// @brief 火の粉を描く（どの視点でも。H5）。
@@ -106,6 +108,9 @@ namespace Engine {
         std::shared_ptr<const Shader> m_sparkDrawShader;   ///< 火の粉を描く（H5）
         std::unique_ptr<GpuBuffer> m_sparkBuffer;          ///< 火の粉（32 バイト × kFireVolumeSparkCount。PrepareFrame で 0 の中身で作る）
         std::unique_ptr<GpuBuffer> m_heatBuffer;           ///< 群ごとの熱の和（float4 × kFireVolumeHeatGroupCount。PrepareFrame で作る）
+        std::unique_ptr<GpuBuffer> m_blueNoiseBuffer;      ///< 歩きの始めをずらす青いノイズの表（float × kFireVolumeBlueNoiseSize の 2 乗。PrepareFrame で 1 回作る。読むだけ）
+        bool m_hasBlueNoiseCreationFailed = false;          ///< 青いノイズの表を作れなかったか（作れなければ画素の位置の式でずらす）
+        std::uint64_t m_lastSparkFrameSerial = 0;           ///< 最後に火の粉を進めた番号（FireVolumeItem::m_frameSerial）
         GpuReadback m_heatReadback;                         ///< 熱の読み戻し
         GpuReadbackTicket m_heatTicket;                     ///< 読み戻しを待っている札（無ければ札なし）
         std::weak_ptr<FireVolumeHeatFeedback> m_heatTarget; ///< 札の結果を書く先（Component が消えていれば書かない）
@@ -117,7 +122,7 @@ namespace Engine {
         std::array<ViewTextures, 2> m_viewTextures;        ///< 視点ごとの描く的（RenderViewId の順）
         std::array<std::shared_ptr<ComputeShader>, kStageCount> m_computeShaders;
         std::array<std::unique_ptr<ComputeTexture>, 2> m_velocity; ///< 速度（2 枚を交互に使う。[0] が今の値）
-        std::array<std::unique_ptr<ComputeTexture>, 2> m_scalars;  ///< R 温度、G 燃料、B 煙（2 枚を交互に使う。[0] が今の値）
+        std::array<std::unique_ptr<ComputeTexture>, 2> m_scalars;  ///< R 温度、G 燃料、B 煙（2 枚を交互に使う。[0] が今の値。[1] は 1 つ前の刻みの値で、描く側が刻みの間を混ぜるのに読む）
         std::unique_ptr<ComputeTexture> m_curl;                    ///< 渦
         std::unique_ptr<ComputeTexture> m_pressure;                ///< 圧力（前の刻みの値から解き始める）
         std::unique_ptr<ComputeTexture> m_divergence;              ///< 発散

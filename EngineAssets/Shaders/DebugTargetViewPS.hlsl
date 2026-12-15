@@ -20,6 +20,7 @@ static const uint DEBUG_TARGET_VIEW_LINEAR_COLOR = 0u;
 static const uint DEBUG_TARGET_VIEW_DISPLAY_COLOR = 1u;
 static const uint DEBUG_TARGET_VIEW_DEPTH = 2u;
 static const uint DEBUG_TARGET_VIEW_SINGLE_CHANNEL = 3u;
+static const uint DEBUG_TARGET_VIEW_MOTION_VECTOR = 4u;
 
 // 番号 5 の SRV の形（C++ の DebugTargetShape と同じ番号）
 static const uint DEBUG_TARGET_SHAPE_TEXTURE_2D = 0u;
@@ -100,6 +101,11 @@ float4 main(VS_FULL_SCREEN_OUT In) : SV_TARGET
     else if (mode == DEBUG_TARGET_VIEW_SINGLE_CHANNEL)
     {
         color = float3(value.r, value.r, value.r);
+    }
+    else if (mode == DEBUG_TARGET_VIEW_MOTION_VECTOR)
+    {
+        // 画面の UV の差（今 − 前）に表示の露出を掛け、0.5 を足す（動かない画素は灰色。右へ動くと赤く、下へ動くと緑に寄る。TAA の t1）
+        color = float3(0.5f + value.r * g_custom[0].y, 0.5f + value.g * g_custom[0].y, 0.5f);
     }
     return float4(saturate(color), 1.0f);
 }

@@ -50,6 +50,9 @@ namespace Engine {
         /// @brief Scene の中の Material の欄の右クリック「Material を資産として保存」で呼ぶ口を置く（エンジン化の E2 ⑤。無ければ項目を出さない）。
         void SetSaveMaterialAsAsset(std::function<void(std::shared_ptr<Material>)> saveMaterialAsAsset) { m_saveMaterialAsAsset = std::move(saveMaterialAsAsset); }
 
+        /// @brief Material の欄の下の「Material の値」の木を開いて、欄を出す前に呼ぶ口を置く（直す前の値を覚え、元に戻す命令にする。M3。無ければ呼ばない）。
+        void SetMaterialShown(std::function<void(const std::shared_ptr<Material>&)> materialShown) { m_materialShown = std::move(materialShown); }
+
     private:
         /// @brief 1 つの値（種類は kind。Optional と Array の中身なら中身の種類）を出し、変えたら value を書き換えて true。
         bool DrawValue(const FieldInfo& field, FieldKind kind, const char* label, JsonValue& value, DebugLanguage language);
@@ -82,6 +85,7 @@ namespace Engine {
         bool m_canDropReference = false;                               ///< 今の欄に置けるか（読むだけの欄は置けない）
         bool m_didDropReference = false;                               ///< 今の欄に、このフレームに置いたか
         std::function<void(std::shared_ptr<Material>)> m_saveMaterialAsAsset; ///< 「Material を資産として保存」の口（エンジン化の E2 ⑤）
+        std::function<void(const std::shared_ptr<Material>&)> m_materialShown; ///< 「Material の値」の欄を出す前の口（SetMaterialShown。M3）
         std::vector<std::string> m_overriddenFields;               ///< 次の Show のプレハブの値と違う欄（SetOverriddenFields。Show の終わりに空にする）
         std::function<void(const std::string&)> m_revertOverride; ///< その欄をプレハブの値に戻す口
         int m_materialDepth = 0;                                       ///< Material の欄の表の中を出している深さ（Material の中の Material は出さない）

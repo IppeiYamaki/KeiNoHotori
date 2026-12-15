@@ -72,6 +72,7 @@
     <ClInclude Include="Source\Game\River\ValleyData.h" />
     <ClInclude Include="Source\Game\River\ValleyRocks.h" />
     <ClInclude Include="Source\Game\River\ForestBarkTextures.h" />
+    <ClInclude Include="Source\Game\River\RiverCrossings.h" />
     <ClInclude Include="Source\Game\River\ValleyForest.h" />
     <ClInclude Include="Source\Game\River\ValleyForestMeshes.h" />
     <ClInclude Include="Source\Game\River\ValleyForestScene.h" />

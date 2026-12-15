@@ -15,12 +15,33 @@
 
 namespace Engine {
     namespace {
-        /// @brief メッシュレットのバッファの中の、表ごとの境界（バイト。メッシュレットの表の 16 バイトと、生の SRV の 4 バイトの倍数）。
+        /// @brief メッシュレットのバッファの中の、表ごとの境界（バイト。メッシュレットの表の 16 バイト、境界の表の 32 バイトの読み（Load4 の 2 回）と、
+        ///        生の SRV の 4 バイトの倍数）。
         constexpr std::uint64_t kSectionAlignment = 16;
 
         /// @brief 値を alignment（2 のべき）の倍数に切り上げる。
         [[nodiscard]] constexpr std::uint64_t AlignUp(std::uint64_t value, std::uint64_t alignment) { return (value + alignment - 1) & ~(alignment - 1); }
     } // namespace
+
+    MeshletBufferLayout ComputeMeshletBufferLayout(const MeshletData& data) {
+        ENGINE_ASSERT(data.m_bounds.size() == data.m_meshlets.size(), "every meshlet needs its bounds (BuildMeshlets makes both).");
+        MeshletBufferLayout layout;
+        const std::uint64_t meshletBytes = static_cast<std::uint64_t>(data.m_meshlets.size()) * sizeof(Meshlet);
+        layout.m_vertexIndexOffset = AlignUp(meshletBytes, kSectionAlignment);
+        layout.m_triangleOffset = AlignUp(layout.m_vertexIndexOffset + static_cast<std::uint64_t>(data.m_vertexIndices.size()) * sizeof(std::uint32_t), kSectionAlignment);
+        layout.m_boundsOffset = AlignUp(layout.m_triangleOffset + static_cast<std::uint64_t>(data.m_triangles.size()) * sizeof(std::uint32_t), kSectionAlignment);
+        layout.m_totalBytes = AlignUp(layout.m_boundsOffset + static_cast<std::uint64_t>(data.m_bounds.size()) * sizeof(MeshletBounds), kSectionAlignment);
+        return layout;
+    }
+
+    std::vector<std::byte> PackMeshletBuffer(const MeshletData& data, const MeshletBufferLayout& layout) {
+        std::vector<std::byte> bytes(static_cast<std::size_t>(layout.m_totalBytes));
+        std::memcpy(bytes.data(), data.m_meshlets.data(), data.m_meshlets.size() * sizeof(Meshlet));
+        std::memcpy(bytes.data() + layout.m_vertexIndexOffset, data.m_vertexIndices.data(), data.m_vertexIndices.size() * sizeof(std::uint32_t));
+        std::memcpy(bytes.data() + layout.m_triangleOffset, data.m_triangles.data(), data.m_triangles.size() * sizeof(std::uint32_t));
+        std::memcpy(bytes.data() + layout.m_boundsOffset, data.m_bounds.data(), data.m_bounds.size() * sizeof(MeshletBounds));
+        return bytes;
+    }
 
     bool MeshletResources::Create(GraphicsDevice& device, ResourceUploader& uploader, const MeshletSourceBuffers& sources, MeshletData data) {
         ENGINE_ASSERT(!IsCreated(), "MeshletResources::Create is called twice (Release first).");
@@ -30,18 +51,13 @@ namespace Engine {
             return true; // 三角形の無い Mesh（描く物が無い）。何も作らない（IsCreated は false のまま。OutlinePass は頂点シェーダーの道にする）
         }
         // 1 本のバッファに、表ごとに 16 の境界で並べる（頭の位置は MeshletCB に書くので 32 ビットに収める）
-        const std::uint64_t meshletBytes = static_cast<std::uint64_t>(data.m_meshlets.size()) * sizeof(Meshlet);
-        const std::uint64_t vertexIndexOffset = AlignUp(meshletBytes, kSectionAlignment);
-        const std::uint64_t triangleOffset = AlignUp(vertexIndexOffset + static_cast<std::uint64_t>(data.m_vertexIndices.size()) * sizeof(std::uint32_t), kSectionAlignment);
-        const std::uint64_t totalBytes = AlignUp(triangleOffset + static_cast<std::uint64_t>(data.m_triangles.size()) * sizeof(std::uint32_t), kSectionAlignment);
+        const MeshletBufferLayout layout = ComputeMeshletBufferLayout(data);
+        const std::uint64_t totalBytes = layout.m_totalBytes;
         if (totalBytes > std::numeric_limits<std::uint32_t>::max()) {
             ENGINE_LOG_ERROR(std::format("failed: the meshlet buffer is too large ({} bytes).", totalBytes));
             return false;
         }
-        std::vector<std::byte> bytes(static_cast<std::size_t>(totalBytes));
-        std::memcpy(bytes.data(), data.m_meshlets.data(), static_cast<std::size_t>(meshletBytes));
-        std::memcpy(bytes.data() + vertexIndexOffset, data.m_vertexIndices.data(), data.m_vertexIndices.size() * sizeof(std::uint32_t));
-        std::memcpy(bytes.data() + triangleOffset, data.m_triangles.data(), data.m_triangles.size() * sizeof(std::uint32_t));
+        const std::vector<std::byte> bytes = PackMeshletBuffer(data, layout);
         Microsoft::WRL::ComPtr<ID3D12Resource> buffer = uploader.CreateBufferWithData(bytes, L"MeshMeshletBuffer");
         if (!buffer) {
             return false; // Error は ResourceUploader が出す
@@ -83,10 +99,14 @@ namespace Engine {
         m_outlineNormalSrv = descriptors[2];
         m_skinWeightSrv = descriptors[3];
         m_tableSrv = descriptors[4];
-        m_vertexIndexOffset = static_cast<std::uint32_t>(vertexIndexOffset);
-        m_triangleOffset = static_cast<std::uint32_t>(triangleOffset);
+        m_vertexIndexOffset = static_cast<std::uint32_t>(layout.m_vertexIndexOffset);
+        m_triangleOffset = static_cast<std::uint32_t>(layout.m_triangleOffset);
+        m_boundsOffset = static_cast<std::uint32_t>(layout.m_boundsOffset);
         m_meshletCount = static_cast<std::uint32_t>(data.m_meshlets.size());
         m_subMeshRanges = std::move(data.m_subMeshRanges);
+#if ENGINE_DEBUG_TOOLS
+        m_debugBounds = std::move(data.m_bounds);
+#endif
         return true;
     }
 
@@ -99,7 +119,11 @@ namespace Engine {
         m_buffer.Reset();
         m_vertexIndexOffset = 0;
         m_triangleOffset = 0;
+        m_boundsOffset = 0;
         m_meshletCount = 0;
         m_subMeshRanges.clear();
+#if ENGINE_DEBUG_TOOLS
+        m_debugBounds.clear();
+#endif
     }
 } // namespace Engine

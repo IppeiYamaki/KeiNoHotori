@@ -7,11 +7,14 @@
 #include "Engine/Graphics/GraphicsDevice.h"
 #include "Engine/Graphics/Material.h"
 #include "Engine/Graphics/Mesh.h"
+#include "Engine/Graphics/MeshletResources.h"
 #include "Engine/Graphics/Shader.h"
 #include "Engine/Graphics/UploadRing.h"
 #include "Engine/Render/AutoInstancing.h"
 #include "Engine/Render/FrustumCulling.h"
 #include "Engine/Render/MaterialBindings.h"
+#include "Engine/Render/MeshletCullDebug.h"
+#include "Engine/Render/MeshShaderPath.h"
 #include "Engine/Render/OcclusionCulling.h"
 #include "Engine/Render/RenderFrame.h"
 #include "Engine/Render/RenderSystem.h"
@@ -19,11 +22,16 @@
 #include "Engine/Utility/Logger.h"
 
 namespace Engine {
+    bool IsMeshShaderPathItem(const RenderItem& item) {
+        return item.m_skinRows.empty() && item.m_morphOffsets == nullptr;
+    }
+
     RenderItemDrawer::~RenderItemDrawer() { Finalize(); }
 
     bool RenderItemDrawer::Initialize([[maybe_unused]] GraphicsDevice& device, RenderSystem& renderSystem) {
         // PSO の表と、テクスチャの無い Material に置く 1×1 の白は、RenderSystem が持つ物を借りる（RenderSystem はパスを終えてから手放す）
         m_pipelineStates = &renderSystem.GetPipelineStateCache();
+        m_renderSystem = &renderSystem;
         m_whiteTexture = &renderSystem.GetWhiteTexture();
         // 自動のインスタンス化（DOD-2a の ②）でまとめてよい Material のシェーダー。標準の 5 つは、頂点のシェーダーの LitVS がインスタンスの番号を物の番号に足し、
         // ピクセルのシェーダーが頂点から渡った番号で物の表を読む（Common.hlsli の s_objectInstance）
@@ -42,6 +50,7 @@ namespace Engine {
         m_instancingShaders = {};
         m_ditherShaders = {};
         m_whiteTexture = nullptr;
+        m_renderSystem = nullptr;
         m_pipelineStates = nullptr;
     }
 
@@ -124,6 +133,9 @@ namespace Engine {
         // スキンの要求の b4 とスロット 3 の覚えを消す（前のパスが別の物を置いているかもしれない）
         m_skinBindings.NewPass();
         BoundState bound;
+#if ENGINE_DEBUG_TOOLS
+        MeshletCullDebug::Scope meshletCullDebug(context); // 塊の数え札（メインの視点だけ。DOD-2 の ⑫b）
+#endif
         // 今の視点の視錐台で見える物の印（RenderSystem::Draw が物の表の後に作る。空なら全部描く。DOD-2a の ①）
         const std::span<const std::uint8_t> visibleObjects = context.m_viewFrame.m_visibleObjects;
         const auto isVisible = [visibleObjects](const RenderItem& item) { return IsObjectVisible(visibleObjects, item.m_objectIndex); };
@@ -149,6 +161,20 @@ namespace Engine {
             const std::uint32_t instanceCount = isInstancingShader ? CountInstanceRun(items.subspan(itemIndex), isJoinable) : 1u;
             const std::span<const RenderItem> run = items.subspan(itemIndex, instanceCount);
             itemIndex += instanceCount;
+            // メッシュシェーダーの道（DOD-2 の ⑩。設定で on のときだけ）に載せられる組は、増幅シェーダーが塊を選んで描く。⑧' の遮蔽より先に取る（Q10a の A:
+            // ⑪ までは既定 off で、on のときは MS の道だけで測る）。まとめない標準のシェーダー（Terrain。⑩c）も、版があれば 1 つずつ載せる
+            if (CanDrawWithMeshShader(context, run, blend)) {
+                // 遮蔽の 1 段目（DOD-2 の ⑪）: 前のフレームの山で塊を試し、組を 2 段目のために覚えさせる（試さない視点は全部描く）
+                const std::uint32_t occlusionOffset = occlusion != nullptr ? occlusion->AddMeshShaderRun(context, run).value_or(kMeshletNoBuffer) : kMeshletNoBuffer;
+                std::uint32_t debugOffset = kMeshletNoBuffer;
+#if ENGINE_DEBUG_TOOLS
+                debugOffset = meshletCullDebug.WriteBlock(MeshletCullSlot::OpaqueEarly);
+#endif
+                if (DrawWithMeshShader(context, key, bound, run, blend, occlusionOffset, debugOffset) == BindResult::Stop) {
+                    return;
+                }
+                continue;
+            }
             // 遮蔽のカリングに載せられる組は、ここでは描かず、パスが後で 2 段に描く（DOD-2 の ⑧'）
             if (occlusion != nullptr && isInstancingShader && occlusion->TryAddRun(context, run)) {
                 continue;
@@ -172,6 +198,101 @@ namespace Engine {
             }
             commandList->DrawIndexedInstanced(subMesh.m_indexCount, instanceCount, subMesh.m_startIndex, 0, 0);
         }
+    }
+
+    bool RenderItemDrawer::CanDrawWithMeshShader(const RenderContext& context, std::span<const RenderItem> run, BlendStateType blend) const {
+        if (blend != BlendStateType::Opaque || context.m_meshShaderCommandList == nullptr || m_renderSystem == nullptr ||
+            !IsMeshShaderPathActive(m_renderSystem->GetMeshShaderPathMode(), context.m_device.IsMeshShaderSupported())) {
+            return false;
+        }
+        const RenderItem& head = run.front();
+        const Shader& shader = head.m_material->GetShader();
+        if (!shader.HasMeshShaderVariant() || !shader.HasAmplificationShaderVariant()) {
+            return false;
+        }
+        const MeshletResources* const meshlets = head.m_mesh->FindMeshletResources();
+        if (meshlets == nullptr || !meshlets->IsCreated()) {
+            return false;
+        }
+        return std::ranges::all_of(run, IsMeshShaderPathItem);
+    }
+
+    void RenderItemDrawer::DrawMeshShaderRuns(RenderContext& context, std::span<const std::span<const RenderItem>> runs, DepthStencilStateType depthStencil, BlendStateType blend,
+        std::uint32_t occlusionOffset) {
+        ENGINE_ASSERT(m_pipelineStates != nullptr && m_whiteTexture != nullptr, "RenderItemDrawer is not initialized.");
+        PipelineStateKey key = MakePassKey(context, depthStencil, blend);
+        m_skinBindings.NewPass();
+        BoundState bound;
+#if ENGINE_DEBUG_TOOLS
+        MeshletCullDebug::Scope meshletCullDebug(context); // 塊の数え札（メインの視点だけ。DOD-2 の ⑫b）
+#endif
+        for (const std::span<const RenderItem> run : runs) {
+            std::uint32_t debugOffset = kMeshletNoBuffer;
+#if ENGINE_DEBUG_TOOLS
+            debugOffset = meshletCullDebug.WriteBlock(MeshletCullSlot::OpaqueLate);
+#endif
+            if (DrawWithMeshShader(context, key, bound, run, blend, occlusionOffset, debugOffset) == BindResult::Stop) {
+                return;
+            }
+        }
+    }
+
+    RenderItemDrawer::BindResult RenderItemDrawer::DrawWithMeshShader(RenderContext& context, PipelineStateKey& key, BoundState& bound, std::span<const RenderItem> run, BlendStateType blend,
+        std::uint32_t occlusionOffset, std::uint32_t debugOffset) {
+        const RenderItem& item = run.front();
+        const MeshletResources& meshlets = *item.m_mesh->FindMeshletResources();
+        const MeshletRange range = meshlets.GetSubMeshRanges()[item.m_subMeshIndex];
+        const std::uint32_t instanceCount = static_cast<std::uint32_t>(run.size());
+        const std::uint32_t groupCount = (range.m_count + kModelMeshletsPerAmplificationGroup - 1) / kModelMeshletsPerAmplificationGroup;
+        if (range.m_count == 0) {
+            return BindResult::Skip;
+        }
+        // DispatchMesh の上限を超える組（とても大きいサブメッシュか、とても多いインスタンス）は、頂点シェーダーの道で描く代わりに、ここでは描かない（起こらない大きさ。
+        // 頂点シェーダーの道へ戻すと、Draw の流れが 2 つに分かれるため）
+        if (!FitsDispatchMeshLimits(groupCount, instanceCount)) {
+            ENGINE_ASSERT(false, "the mesh shader path got too many amplification groups.");
+            return BindResult::Skip;
+        }
+        // PSO はメッシュシェーダーの版（Shader の増幅シェーダーの版が前段に入る）。鍵の印は、この組だけ立てて戻す
+        key.m_isMeshShader = true;
+        const BindResult result = BindItem(context, key, bound, item, blend);
+        key.m_isMeshShader = false;
+        if (result != BindResult::Bound) {
+            return result;
+        }
+        if (!context.BindObject(item.m_objectIndex)) {
+            return BindResult::Stop;
+        }
+        MeshletCB constants{};
+        constants.g_meshletVertexBufferIndex = meshlets.GetVertexBufferSrvIndex();
+        constants.g_meshletOutlineScaleIndex = meshlets.GetOutlineScaleSrvIndex();
+        constants.g_meshletOutlineNormalIndex = meshlets.GetOutlineNormalSrvIndex();
+        constants.g_meshletTableIndex = meshlets.GetTableSrvIndex();
+        constants.g_meshletVertexIndexOffset = meshlets.GetVertexIndexOffset();
+        constants.g_meshletTriangleOffset = meshlets.GetTriangleOffset();
+        constants.g_meshletFirst = range.m_first;
+        constants.g_meshletCount = range.m_count;
+        constants.g_meshletBoundsOffset = meshlets.GetBoundsOffset();
+        // 試し: 視錐台はいつも。法線の錐は、裏を消す Material（両面でない）を透視の視点で描くときだけ（平行投影は目の位置から向きを測れない。鏡の物は AS が外す）
+        constants.g_meshletCullFlags = kMeshletCullFrustum;
+        const bool isPerspective = context.GetView().m_projection.Get(2, 3) != 0.0f;
+        if (key.m_rasterizer == RasterizerStateType::CullBack && isPerspective) {
+            constants.g_meshletCullFlags |= kMeshletCullCone;
+        }
+        constants.g_meshletOcclusionIndex = occlusionOffset;
+        constants.g_meshletDebugOffset = debugOffset;
+#if ENGINE_DEBUG_TOOLS
+        // Debug の試しごとの切り（メインの視点だけ。DOD-2 の ⑫b）
+        if (context.m_viewFrame.m_meshletCullDebug != nullptr) {
+            constants.g_meshletCullFlags &= context.m_viewFrame.m_meshletCullDebug->GetCullFlagMask();
+        }
+#endif
+        if (!m_meshletConstants.WriteAndBind(context.m_device.GetUploadRing(), context.m_commandList, kRootParameterMeshletCB, constants)) {
+            return BindResult::Stop;
+        }
+        // AS のグループ 1 つ = インスタンス 1 つの塊 32 個（ModelAS）
+        context.m_meshShaderCommandList->DispatchMesh(groupCount, instanceCount, 1);
+        return BindResult::Bound;
     }
 
     void RenderItemDrawer::DrawIndirect(RenderContext& context, std::span<const IndirectDraw> draws, DepthStencilStateType depthStencil, BlendStateType blend,

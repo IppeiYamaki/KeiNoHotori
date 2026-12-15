@@ -18,6 +18,7 @@ namespace Engine {
         None,        ///< 色を持たない（影のような、深度だけの的）
         Rgba8Unorm,  ///< R8G8B8A8_UNORM（裏のバッファと同じ。PostEffectPass の FXAA の中間の的）
         Rgba16Float, ///< R16G16B16A16_FLOAT（1 を超える値と負の値を残す。ポストエフェクトの場面の的とブルームの段）
+        Rg16Float,   ///< R16G16_FLOAT（2 つの値。モーションベクトルの的。TAA の t1）
         R32Uint,     ///< R32_UINT（32 ビットの番号。Debug の Scene の窓の物の番号の的と、選んだ物の印の的。表示用の SRV は作れない。レーン E）
     };
 

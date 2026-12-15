@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -23,7 +24,21 @@ namespace Engine {
         std::uint32_t m_vertexCount = 0;                 ///< 頂点の数（4 つのバッファとも、この数の並び）
     };
 
-    /// @brief Mesh ごとのメッシュシェーダーの物（7b）。メッシュレット（BuildMeshlets）を 1 本の既定のヒープのバッファ（[メッシュレットの表 | 頂点の番号 | 三角形]。
+    /// @brief メッシュレットのバッファの並び（バイト。どの表も 16 の境界から始まる。DOD-2 の ⑩ で境界の表を後ろに足した）。
+    struct MeshletBufferLayout {
+        std::uint64_t m_vertexIndexOffset = 0; ///< 頂点の番号の表の頭（メッシュレットの表は 0 から）
+        std::uint64_t m_triangleOffset = 0;    ///< 三角形の表の頭
+        std::uint64_t m_boundsOffset = 0;      ///< 境界の表（MeshletBounds の並び。メッシュレットと同じ数）の頭
+        std::uint64_t m_totalBytes = 0;        ///< バッファの大きさ（16 の倍数）
+    };
+
+    /// @brief data のメッシュレットのバッファの並びを決める（境界はメッシュレットと同じ数が要る。MeshletResources::Create と試しが使う）。
+    [[nodiscard]] MeshletBufferLayout ComputeMeshletBufferLayout(const MeshletData& data);
+
+    /// @brief data を layout の並びのバイトの列にする（隙間は 0。GPU に写す中身）。
+    [[nodiscard]] std::vector<std::byte> PackMeshletBuffer(const MeshletData& data, const MeshletBufferLayout& layout);
+
+    /// @brief Mesh ごとのメッシュシェーダーの物（7b）。メッシュレット（BuildMeshlets）を 1 本の既定のヒープのバッファ（[メッシュレットの表 | 頂点の番号 | 三角形 | 境界]。
     ///        それぞれ 16 の境界）に写した物と、その生の SRV（ByteAddressBuffer）の枡、Mesh の頂点・倍率・平均した法線・重みのバッファの生の SRV の枡、サブメッシュごとの
     ///        メッシュレットの範囲。
     /// @note  Mesh::Create（CreateBuffers の同じ Begin / End）が、メッシュシェーダーのある GPU（GraphicsDevice::IsMeshShaderSupported）でだけ作り、Mesh が持って
@@ -64,15 +79,21 @@ namespace Engine {
         /// @brief メッシュレットのバッファの中の、頂点の番号の表と三角形の表の頭（バイト。MeshletCB の欄に書く）。
         [[nodiscard]] std::uint32_t GetVertexIndexOffset() const { return m_vertexIndexOffset; }
         [[nodiscard]] std::uint32_t GetTriangleOffset() const { return m_triangleOffset; }
+        /// @brief メッシュレットのバッファの中の、境界の表（MeshletBounds の並び。DOD-2 の ⑩）の頭（バイト）。
+        [[nodiscard]] std::uint32_t GetBoundsOffset() const { return m_boundsOffset; }
 
         /// @brief サブメッシュごとのメッシュレットの範囲（表の番号 = サブメッシュの番号。三角形の無いサブメッシュは数 0）。
         [[nodiscard]] std::span<const MeshletRange> GetSubMeshRanges() const { return m_subMeshRanges; }
 
         /// @brief メッシュレットの数（全部のサブメッシュの合計。Debug の表示用）。
         [[nodiscard]] std::uint32_t GetMeshletCount() const { return m_meshletCount; }
+#if ENGINE_DEBUG_TOOLS
+        /// @brief メッシュレットごとの境界の写し（CPU。メッシュレットの表と同じ順。Debug の選んだ物の塊の球の線だけが読む。DOD-2 の ⑫b）。
+        [[nodiscard]] std::span<const MeshletBounds> GetDebugBounds() const { return m_debugBounds; }
+#endif
 
     private:
-        Microsoft::WRL::ComPtr<ID3D12Resource> m_buffer; ///< [メッシュレットの表 | 頂点の番号 | 三角形]（既定のヒープ。COMMON）
+        Microsoft::WRL::ComPtr<ID3D12Resource> m_buffer; ///< [メッシュレットの表 | 頂点の番号 | 三角形 | 境界]（既定のヒープ。COMMON）
         GpuDescriptor m_vertexBufferSrv;                 ///< 頂点バッファの生の SRV
         GpuDescriptor m_outlineScaleSrv;                 ///< 倍率のバッファの生の SRV（無い Mesh は空）
         GpuDescriptor m_outlineNormalSrv;                ///< 平均した法線のバッファの生の SRV
@@ -80,7 +101,11 @@ namespace Engine {
         GpuDescriptor m_tableSrv;                        ///< m_buffer の生の SRV
         std::uint32_t m_vertexIndexOffset = 0;           ///< m_buffer の中の頂点の番号の表の頭（バイト）
         std::uint32_t m_triangleOffset = 0;              ///< m_buffer の中の三角形の表の頭（バイト）
+        std::uint32_t m_boundsOffset = 0;                ///< m_buffer の中の境界の表の頭（バイト。DOD-2 の ⑩）
         std::uint32_t m_meshletCount = 0;
         std::vector<MeshletRange> m_subMeshRanges;
+#if ENGINE_DEBUG_TOOLS
+        std::vector<MeshletBounds> m_debugBounds; ///< GetDebugBounds
+#endif
     };
 } // namespace Engine

@@ -275,10 +275,11 @@ namespace Engine {
         std::vector<const wchar_t*> arguments(kShaderCompileArguments.begin(), kShaderCompileArguments.end());
         const wchar_t* target = L"ps_6_6";
         switch (stage) {
-        case ShaderStage::Vertex: target = L"vs_6_6"; break;
-        case ShaderStage::Mesh: target = L"ms_6_6"; break;
-        case ShaderStage::Compute: target = L"cs_6_6"; break; // 9e4
-        case ShaderStage::Pixel: break;
+        case ShaderStage::Vertex:        target = L"vs_6_6"; break;
+        case ShaderStage::Mesh:          target = L"ms_6_6"; break;
+        case ShaderStage::Amplification: target = L"as_6_6"; break; // DOD-2 の ⑩
+        case ShaderStage::Compute:       target = L"cs_6_6"; break; // 9e4
+        case ShaderStage::Pixel:         break;
         }
         arguments.insert(arguments.end(), { L"-T", target, L"-I", includeFolder.c_str() });
         for (const std::wstring& folder : includeFolders) {
@@ -485,7 +486,8 @@ namespace Engine {
             return std::string();
         }
         // メッシュシェーダー（7b）は、入力アセンブラーの入力が無く（頂点は Bindless で読む）、出力は PS とのつなぎ（DescribeShaderLinkageConflict）で見るので、ここでは cbuffer と資源だけ
-        if (stage == ShaderStage::Mesh) {
+        // 増幅シェーダー（DOD-2 の ⑩）も署名が無い（payload は MS との組で、同じ .hlsli の構造体を両方が使う）ので、cbuffer と資源だけ
+        if (stage == ShaderStage::Mesh || stage == ShaderStage::Amplification) {
             return std::string();
         }
         // 計算シェーダー（9e4）は署名が無いので、cbuffer と資源のほかは [numthreads] だけ（C++ が群の数をスレッドの数で割って決めるので、変われば C++ と食い違う）

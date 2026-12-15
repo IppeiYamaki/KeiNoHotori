@@ -73,6 +73,11 @@ namespace Engine {
         void DrawIndirect(RenderContext& context, std::span<const IndirectDraw> draws, DepthStencilStateType depthStencil, BlendStateType blend,
             ID3D12CommandSignature* commandSignature, ID3D12Resource* arguments, ID3D12Resource* counts);
 
+        /// @brief MS の道の組を、遮蔽の 2 段目として描く（DOD-2 の ⑪。OcclusionCulling が 1 段目で覚えた組。AS が occlusionOffset の試しの値を読む）。
+        /// @note  状態は Draw と同じく組の間で覚える。リングが溢れたら、その組から後は描かない。
+        void DrawMeshShaderRuns(RenderContext& context, std::span<const std::span<const RenderItem>> runs, DepthStencilStateType depthStencil, BlendStateType blend,
+            std::uint32_t occlusionOffset);
+
         /// @brief 自動のインスタンス化でまとめてよい（遮蔽のカリングにも載せてよい）Material のシェーダーか。
         [[nodiscard]] bool IsInstancingShader(const Shader& shader) const;
 
@@ -90,12 +95,23 @@ namespace Engine {
             Skip,  ///< この要求は描かない（PSO を作れない）
             Stop,  ///< リングが溢れた（この要求から後は描かない）
         };
+        /// @brief run（まとめた要求。頭が run[0]）を、メッシュシェーダーの道（DOD-2 の ⑩）で描けるか。不透明のパスで、Initialize で選んだ道が on、
+        ///        GPU にメッシュシェーダーがあり、シェーダーに増幅シェーダーとメッシュシェーダーの版があり、Mesh に塊があり、どの要求もスキン・モーフで
+        ///        無い物（IsMeshShaderPathItem。LOD の替わり目の帯の中の物も載る。⑩c）。
+        [[nodiscard]] bool CanDrawWithMeshShader(const RenderContext& context, std::span<const RenderItem> run, BlendStateType blend) const;
+        /// @brief run をメッシュシェーダーの道で描く（PSO と Material は BindItem で置き、b10 に塊の範囲と試しを書き、DispatchMesh(ceil(塊 / 32), インスタンスの数, 1)）。
+        /// @param occlusionOffset 遮蔽の試しの値（MeshletOcclusionGpu）のリングの位置（kMeshletNoBuffer なら遮蔽で試さない。DOD-2 の ⑪）
+        /// @param debugOffset     Debug の塊（MeshletDebugGpu。数え札と止めた視点）のリングの位置（kMeshletNoBuffer なら数えない。DOD-2 の ⑫b）
+        [[nodiscard]] BindResult DrawWithMeshShader(RenderContext& context, PipelineStateKey& key, BoundState& bound, std::span<const RenderItem> run, BlendStateType blend,
+            std::uint32_t occlusionOffset, std::uint32_t debugOffset);
+
         /// @brief パスで決まる欄を入れた PSO の鍵を作る。
         [[nodiscard]] static PipelineStateKey MakePassKey(const RenderContext& context, DepthStencilStateType depthStencil, BlendStateType blend);
         /// @brief item の PSO と Material と Mesh とスキンの値を置く（物の番号は置かない）。
         [[nodiscard]] BindResult BindItem(RenderContext& context, PipelineStateKey& key, BoundState& bound, const RenderItem& item, BlendStateType blend);
 
         PipelineStateCache* m_pipelineStates = nullptr; ///< 借用（RenderSystem が持ち、パスより後に手放す）
+        const RenderSystem* m_renderSystem = nullptr;   ///< 借用（メッシュシェーダーの道の選びを Draw ごとに読む。DOD-2 の ⑩）
         const Texture* m_whiteTexture = nullptr;        ///< 借用（テクスチャの無い Material の番号 0〜3 と 9〜11 に置く 1×1 の白。同じ）
         /// 自動のインスタンス化でまとめてよい Material のシェーダー（標準の Lit・Toon・Unlit・Pbr・MToon。借用。RenderSystem が持つ。Debug の読み直しは同じ Shader の
         /// 中身を差し替えるので、指す先は変わらない）
@@ -104,6 +120,7 @@ namespace Engine {
         /// ほかのシェーダーの要求は、替わり目の帯の中の割合の小さい方の段を描かない。借用。DOD-2a の ④）
         std::array<const Shader*, 4> m_ditherShaders{};
         ConstantBuffer<MaterialCB> m_materialConstants; ///< b2（Material が変わるたびにリングに書いて置く。資源は持たない）
+        ConstantBuffer<MeshletCB> m_meshletConstants;   ///< b10（メッシュシェーダーの道の組ごとに書いて置く。DOD-2 の ⑩）
         SkinnedDrawBindings m_skinBindings;             ///< スキンの要求のスロット 2・3 と b4（資源は持たない）
         bool m_hasWarnedNoSkinnedVariant = false;       ///< スキンの版の無いシェーダーの Warn を出したか（この部品ごとに 1 回）
     };

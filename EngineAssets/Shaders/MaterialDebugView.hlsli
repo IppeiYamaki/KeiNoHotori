@@ -30,6 +30,7 @@ static const uint MATERIAL_DEBUG_VIEW_DEBUG_COLOR_KEY_0 = 12u; // 色分けの�
 static const uint MATERIAL_DEBUG_VIEW_DEBUG_COLOR_KEY_COUNT = 4u;
 static const uint MATERIAL_DEBUG_VIEW_PUNCTUAL_LIGHT_COUNT = 16u; // 光の数（点光源とスポット。値を出す表示。色は下の ShadePunctualLightCountViewPS。9e5a）
 static const uint MATERIAL_DEBUG_VIEW_WETNESS = 17u;              // 濡れ（物の表の濡れ。灰色。値を出す表示。濡れの仕組みの wt0）
+static const uint MATERIAL_DEBUG_VIEW_MESHLET = 18u;              // 塊の色分け（光を残す表示。下の ApplyDebugColorKeyTintPS。DOD-2 の ⑫a）
 
 // 表示に使う材質の値（光を当てる前の値）
 // 表示の「濡れ」で出す値（標準の Pbr・Lit・Toon・MToon の画素のシェーダーが、物の濡れと頂点の水の大きい方を入れる。入れないシェーダーは 0。濡れの仕組みの wt2）
@@ -106,10 +107,15 @@ bool IsLightingOnlyViewActive()
 // 光だけの表示の基本色（線形の値。Toon は見た目の色で計算するので、同じ値を見た目の色として使う）
 static const float LIGHTING_ONLY_BASE_COLOR = 0.5f;
 
-// 色分けの表示（枠 0〜3）の間なら、光を当てた色（線形）に、その枠の番号の色を掛ける（番号の無い物は暗めの灰色）。ほかの表示では、そのまま返す
+// 色分けの表示（枠 0〜3 と塊）の間なら、光を当てた色（線形）に、その枠の番号の色を掛ける（番号の無い物は暗めの灰色）。ほかの表示では、そのまま返す
 // 「LOD の段」の色分けの枠（C++ の kLodDebugColorKeySlot と同じ）と、物の表の番号の代わりに使う段の番号（0xFF は物の表の番号。草木の 1 本ごとの段を、Pbr の入口が入れる。9e2n）
 static const uint MATERIAL_DEBUG_LOD_KEY_SLOT = 1u;
 static uint g_debugLodKey = 0xFFu;
+
+// 「塊」の色分けで分ける番号（DOD-2 の ⑫a）。ModelMS が、表示が「塊」の視点だけ、頂点の欄 DebugLodKey の上の 24 ビットに「塊の番号 + 1」を入れ（塊の頂点は塊ごとに別なので、
+// nointerpolation の欄で塊が分かれる。出す量は増えない）、画素の入口がここへ入れる。0 は番号の無い物（頂点シェーダーの道の物と、入れないシェーダー）で、灰色
+static const uint MATERIAL_DEBUG_MESHLET_KEY_SHIFT = 8u;
+static uint g_debugMeshletKey = 0u;
 
 float3 ApplyDebugColorKeyTintPS(float3 color)
 {
@@ -119,6 +125,10 @@ float3 ApplyDebugColorKeyTintPS(float3 color)
         const uint slot = g_materialDebugView - MATERIAL_DEBUG_VIEW_DEBUG_COLOR_KEY_0;
         const uint key = slot == MATERIAL_DEBUG_LOD_KEY_SLOT && g_debugLodKey != 0xFFu ? g_debugLodKey : (LoadObjectDebugColorKeys() >> (slot * 8u)) & 0xFFu;
         result = key == 0xFFu ? DebugPaletteNoKeyColor(color) : color * DebugPaletteColor(key);
+    }
+    else if (g_materialDebugView == MATERIAL_DEBUG_VIEW_MESHLET)
+    {
+        result = g_debugMeshletKey == 0u ? DebugPaletteNoKeyColor(color) : color * DebugPaletteColor(g_debugMeshletKey - 1u);
     }
     return result;
 }

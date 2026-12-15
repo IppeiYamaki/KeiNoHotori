@@ -93,6 +93,10 @@ namespace Engine {
             ENGINE_LOG_ERROR("failed: vegetation mesh type LOD distances must be finite, 0 or more, and in ascending order, and the draw distance must not be NaN.");
             return std::nullopt;
         }
+        if (!IsValidVegetationThinning(desc.m_thinning)) {
+            ENGINE_LOG_ERROR("failed: vegetation mesh type thinning distances must be finite and 0 or more, and the kept fraction must be 0 to 1.");
+            return std::nullopt;
+        }
         if (GetTypeCount() >= kMaxTypeCount) {
             ENGINE_LOG_ERROR(std::format("failed: vegetation type count is already {} (the maximum).", kMaxTypeCount));
             return std::nullopt;
@@ -126,6 +130,8 @@ namespace Engine {
         entry.m_info.m_lodCount = desc.m_lodCount;
         entry.m_info.m_lodDistances = desc.m_lodDistances;
         entry.m_info.m_maxDistance = desc.m_maxDistance;
+        entry.m_info.m_thinning = desc.m_thinning;
+        entry.m_initialCost = { desc.m_lodDistances, desc.m_maxDistance, desc.m_thinning };
         entry.m_info.m_shouldReceiveShadows = desc.m_shouldReceiveShadows;
         entry.m_info.m_shouldCastShadows = desc.m_shouldCastShadows;
         entry.m_info.m_shadowLodShift = desc.m_shadowLodShift;
@@ -157,6 +163,29 @@ namespace Engine {
     void VegetationComponent::ClearTypes() { m_types.clear(); }
 
     const VegetationTypeInfo* VegetationComponent::FindType(std::uint32_t type) const { return type < m_types.size() ? &m_types[type].m_info : nullptr; }
+
+    bool VegetationComponent::SetTypeCost(std::uint32_t type, const TypeCost& cost) {
+        TypeEntry* entry = FindEntryOrLogError(type);
+        if (entry == nullptr) {
+            return false;
+        }
+        if (!AreValidLodDistances(cost.m_lodDistances, entry->m_info.m_lodCount) || std::isnan(cost.m_maxDistance) || !IsValidVegetationThinning(cost.m_thinning)) {
+            ENGINE_LOG_ERROR("failed: vegetation type cost needs finite, 0 or more, ascending LOD distances, a draw distance that is not NaN, and valid thinning.");
+            return false;
+        }
+        entry->m_info.m_lodDistances = cost.m_lodDistances;
+        entry->m_info.m_maxDistance = cost.m_maxDistance;
+        entry->m_info.m_thinning = cost.m_thinning;
+        return true;
+    }
+
+    std::optional<VegetationComponent::TypeCost> VegetationComponent::FindTypeCost(std::uint32_t type) const {
+        if (type >= m_types.size()) {
+            return std::nullopt;
+        }
+        const VegetationTypeInfo& info = m_types[type].m_info;
+        return TypeCost{ info.m_lodDistances, info.m_maxDistance, info.m_thinning };
+    }
 
     VegetationComponent::TypeEntry* VegetationComponent::FindEntryOrLogError(std::uint32_t type) {
         if (type >= m_types.size()) {
@@ -242,6 +271,7 @@ namespace Engine {
             // LOD の品質の偏り（地形と LodGroup と同じつまみ。小さいほど早く粗い段。型に置いた距離は変えない）
             item.m_lodDistances = ApplyVegetationLodBias(entry.m_info.m_lodDistances, GetServices().GetQualitySettings().m_lodBias);
             item.m_maxDistance = entry.m_info.m_maxDistance;
+            item.m_thinning = entry.m_info.m_thinning;
             // 風で揺れる分だけ包む球を広げる（揺れた先がカリングで切れないように）
             const bool isWindy = entry.m_info.m_hasTreeWind || entry.m_info.m_windBend > 0.0f;
             item.m_boundingRadius = entry.m_info.m_boundingRadius +
@@ -442,6 +472,36 @@ namespace Engine {
         gui.ShowValue(SelectDebugText(language, "GPU に写した数###Instances on GPU", "Instances on GPU"), static_cast<int>(gpuCount));
         // バッファの合計は、型ごとに (32 + 4 × 群の数) × 容量 + 引数。KiB にして int に収める（64 型 × 160 MiB = 約 1,000 万 KiB）
         gui.ShowValue(SelectDebugText(language, "GPU のバッファ (KiB)###GPU buffers (KiB)", "GPU buffers (KiB)"), static_cast<int>(gpuBytes / 1024));
+        // 型ごとの重さに効く値（2026-12-11。既定は Scene が置く値。変えた値は保存しない）。ラベルの ### の後ろに型の番号を入れて、型ごとに別の欄にする
+        for (std::uint32_t type = 0; type < GetTypeCount(); ++type) {
+            TypeEntry& entry = m_types[type];
+            VegetationTypeInfo& info = entry.m_info;
+            const bool isJapanese = language == DebugLanguage::Japanese;
+            gui.ShowText(std::format("{} {}（{} {}）", isJapanese ? "型" : "Type", type, isJapanese ? "本数" : "instances", entry.m_gpuCount).c_str());
+            const auto label = [isJapanese, type](const char* japanese, const char* english) {
+                return isJapanese ? std::format("{}###{} {}", japanese, english, type) : std::format("{}###{} {}", english, english, type);
+            };
+            for (std::uint32_t i = 0; i + 1 < info.m_lodCount; ++i) {
+                // 小さい順を保つ（前の距離より小さくしない。後ろの距離は、これより小さければ押し上げる）
+                const float minimum = i == 0 ? 0.0f : info.m_lodDistances[i - 1];
+                if (gui.Edit(label(std::format("LOD {}→{} の距離 (m)", i, i + 1).c_str(), std::format("LOD {}->{} distance (m)", i, i + 1).c_str()).c_str(),
+                        info.m_lodDistances[i], 1.0f, minimum, 5000.0f)) {
+                    info.m_lodDistances[i] = std::max(info.m_lodDistances[i], minimum);
+                    for (std::uint32_t j = i + 1; j < info.m_lodDistances.size(); ++j) {
+                        info.m_lodDistances[j] = std::max(info.m_lodDistances[j], info.m_lodDistances[i]);
+                    }
+                }
+            }
+            (void)gui.Edit(label("描く距離 (m。0 で限りなし)", "Draw distance (m, 0 = no limit)").c_str(), info.m_maxDistance, 1.0f, 0.0f, 5000.0f);
+            (void)gui.Edit(label("間引き始める距離 (m)", "Thinning start (m)").c_str(), info.m_thinning.m_startDistance, 1.0f, 0.0f, 5000.0f);
+            (void)gui.Edit(label("間引き終わる距離 (m)", "Thinning end (m)").c_str(), info.m_thinning.m_endDistance, 1.0f, 0.0f, 5000.0f);
+            (void)gui.Edit(label("遠くに残る割合 (1 で間引かない)", "Kept far away (1 = no thinning)").c_str(), info.m_thinning.m_endKeep, 0.01f, 0.0f, 1.0f);
+            if (gui.Button(label("足したときの値に戻す", "Reset to added values").c_str())) {
+                info.m_lodDistances = entry.m_initialCost.m_lodDistances;
+                info.m_maxDistance = entry.m_initialCost.m_maxDistance;
+                info.m_thinning = entry.m_initialCost.m_thinning;
+            }
+        }
     }
 #endif
 

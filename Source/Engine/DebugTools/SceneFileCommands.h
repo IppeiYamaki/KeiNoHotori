@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,6 +55,10 @@ namespace Engine {
             std::function<void()> m_refreshMaterialEdits;
             /// 残した Material の編集の持ち主（切り替えの確かめと「保存していない Material」の窓が使う。無ければ nullptr を返すか、空）
             std::function<MaterialPlaySnapshot*()> m_materialEdits;
+            /// インスペクターに出している Material の資産（Ctrl+S とメニューの「保存」で、場面より先に書く。出していなければ nullptr。無ければ出していないと見る。M2）
+            std::function<std::shared_ptr<Material>()> m_inspectedMaterial;
+            /// 作ったファイル（Assets からの相対パス）を、プロジェクトの窓の木で選ぶ（m_onFilesWritten の後に呼ぶ。無ければ何もしない。作った物の名前の C2）
+            std::function<void(const std::filesystem::path&)> m_selectProjectFile;
         };
 
         /// @brief 「保存しないで切り替える」の時に、場面が使っていた Material の残した編集をどうするか（段 1b。ユーザーの答え 2 の A）。
@@ -168,8 +173,63 @@ namespace Engine {
         /// @return 書いて資産として登録できたか
         bool SaveMaterialAsAsset(std::shared_ptr<Material> material, const std::string& name);
 
+        /// @brief SaveMaterialAsset の結果（M2）。
+        enum class MaterialSaveResult : std::uint8_t {
+            Saved,     ///< 書いた
+            Unchanged, ///< ファイルと同じ（CR の違いは同じと見る）なので書かなかった
+            NotAsset,  ///< Material の資産でない（Scene の中の Material か、nullptr）
+            Blocked,   ///< 戻せない Material（R5）なので書かなかった（「保存できない」の小窓を出す）
+            Failed,    ///< 停止の間でない・書けないストア・書き込みの失敗
+        };
+
+        /// @brief Material の資産を 1 つだけ、そのファイル（Assets/<パス>）に書く（インスペクターの「保存」と Ctrl+S。ほかの生きている資産は書かない。M2）。
+        /// @note  書けるのは停止の間で、ストアに書ける時だけ。ファイルと同じなら書かない。書いたら残した Material の編集を取り直し、プロジェクトの窓を調べ直す。
+        MaterialSaveResult SaveMaterialAsset(const std::shared_ptr<Material>& material);
+
+        /// @brief Material の資産の、書く JSON がファイルと違うか（無い・読めないファイルも違うと見る。CR の違いは同じと見る。資産でなければ false）。
+        /// @note  ファイルを読むので、毎フレームは呼ばない（インスペクターの印は 0.5 秒ごとと、直した時と保存の後。M2）。
+        [[nodiscard]] bool IsMaterialAssetUnsaved(const std::shared_ptr<Material>& material) const;
+
+        /// @brief ReloadMaterialAsset の結果（M4）。
+        enum class MaterialReloadResult : std::uint8_t {
+            Reloaded, ///< ファイルの値を入れた
+            NotAsset, ///< Material の資産でない（Scene の中の Material か、nullptr）
+            Blocked,  ///< 戻せない Material（R5）なので入れなかった（Material の確かめで選ぶ）
+            Failed,   ///< 停止の間でない・ファイルが無い・読めない・形が違う（何も変えない）
+        };
+
+        /// @brief Material の資産のファイル（正本の Assets/<パス>）を読み、値をその Material に入れ直す（インスペクターの「ファイルから読み直す」。M4。計画の問 7 の A）。
+        /// @note  同じ物に入れるので、使っている物もそのまま変わる。読んだ全部を Material にできた時だけ入れる（途中まで入れない）。停止の間だけ。
+        ///        入れたら、残した Material の編集を取り直す（保存の後と同じ）。元に戻す命令は、呼ぶ側（Application）が積む。
+        MaterialReloadResult ReloadMaterialAsset(const std::shared_ptr<Material>& material);
+
+        /// @brief material が、□ で戻せなかった Material（E2 の R5。値を選ぶまで保存できない）か（インスペクターの頭の文。M3）。
+        [[nodiscard]] bool IsMaterialAssetBlocked(const std::shared_ptr<Material>& material) const;
+
+        /// @brief Material の資産を書けるか（停止の間で、ストアに書ける）。
+        [[nodiscard]] bool CanSaveMaterialAsset() const { return m_hooks.m_isStopped() && m_store.IsWritable(); }
+
         /// @brief 名前を打って、カメラと平行光源だけの Scene のファイルを Assets/Scenes/ に作り、開く（プロジェクトの窓の「作る → Scene」）。
         void RequestCreateSceneFile();
+
+        /// @brief CreateMaterialFile の結果（作った物の名前の C3）。
+        enum class MaterialCreateResult : std::uint8_t {
+            Created,     ///< 書いた
+            InvalidName, ///< 名前が決まりに合わない（IsValidAssetName）
+            Exists,      ///< 同じ名前のファイルがあるか、その名前を生きている Material が使っている（書き替えない）
+            Failed,      ///< 停止の間でない・書けないストア・標準の Pbr のシェーダーが引けない・書き込みの失敗
+        };
+
+        /// @brief 名前を打って、既定の Material の資産を Assets/Materials/ に作る（プロジェクトの窓の「作る → Material」。停止の間だけ。作った物の名前の C3）。
+        void RequestCreateMaterialFile();
+
+        /// @brief 名前の窓の「作る」の中身（窓なしの試しからも呼ぶ）。Assets/Materials/<name>.material.json に、標準の Pbr・白・金属 0・粗さ 0.5 の Material を書き、
+        ///        プロジェクトの窓の木で選ぶ（M1 があるので、インスペクターに出る）。同じ名前があれば、ファイルに触らない。
+        /// @note  書く文字は、Material を 1 つ作って保存と同じ道（WriteMaterialAssetJson）で出す（作った直後に、保存していない印が付かない）。
+        MaterialCreateResult CreateMaterialFile(const std::string& name);
+
+        /// @brief Material の資産を作れるか（停止の間で、ストアに書ける。▷ の後に読んだ Material は □ で戻せない物になるため、再生の間は作らない）。
+        [[nodiscard]] bool CanCreateMaterialFile() const { return m_hooks.m_isStopped() && m_store.IsWritable(); }
 
         /// @brief 物の木を、名前を打ってプレハブ（Assets/Prefabs/<名前>.prefab.json）に書き、置いた物に替える（階層の右クリック「プレハブとして保存」。エンジン化の E2 ⑥）。
         void RequestSaveAsPrefab(GameObjectHandle object);
@@ -207,7 +267,7 @@ namespace Engine {
 
     private:
         /// @brief 名前を打つ窓の使い道。
-        enum class NamePurpose : std::uint8_t { None, SaveSceneAs, CreateScene, SaveMaterial, SavePrefab };
+        enum class NamePurpose : std::uint8_t { None, SaveSceneAs, CreateScene, SaveMaterial, SavePrefab, CreateMaterial };
 
         void NewScene();
         void OpenNamePrompt(NamePurpose purpose);
@@ -236,6 +296,11 @@ namespace Engine {
         /// @brief AssetFileStore で書き、書けたらプロジェクトの窓の木の調べ直しを頼む。
         bool WriteAssetText(const std::filesystem::path& path, std::string_view text);
         void SaveMaterialAssets();
+        /// @brief Ctrl+S とメニューの「保存」: インスペクターに出している Material の資産を先に書き、続けて場面を保存する。C++ の場面と名前の無い場面では、
+        ///        出している Material だけを書いて終わる（「名前を付けて保存」の窓を出さない。M2 の主の答え）。出していなければ SaveCurrentScene と同じ。
+        void SaveFromShortcut();
+        /// @brief Material の資産のパスと、書く JSON の文字（資産でなければ無し）。
+        [[nodiscard]] std::optional<std::pair<std::filesystem::path, std::string>> MakeMaterialAssetText(const std::shared_ptr<Material>& material) const;
         /// @brief 生きている Material の資産のうち、書く JSON がファイルと違う物（無い・読めない物も）のパスと文字（CR の違いは同じと見る）。
         [[nodiscard]] std::vector<std::pair<std::filesystem::path, std::string>> CollectChangedMaterialTexts() const;
         void AddRecent(const std::filesystem::path& path);

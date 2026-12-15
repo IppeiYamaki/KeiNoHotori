@@ -32,7 +32,7 @@ VS_OUT main(VS_IN In)
     const uint visibleStart = (uint)g_custom[0].z * (uint)g_custom[0].w;
     StructuredBuffer<uint> visibleInstances = ResourceDescriptorHeap[visibleBufferIndex];
     StructuredBuffer<VegetationInstance> instances = ResourceDescriptorHeap[instanceBufferIndex];
-    const VegetationInstance instance = instances[visibleInstances[visibleStart + In.InstanceId] & VEGETATION_VISIBLE_INDEX_MASK];
+    const VegetationInstance instance = LoadVegetationVisibleInstance(instances, visibleInstances[visibleStart + In.InstanceId]);
     float yawSin;
     float yawCos;
     sincos(instance.Yaw, yawSin, yawCos);

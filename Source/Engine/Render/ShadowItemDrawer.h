@@ -37,6 +37,8 @@ namespace Engine {
     ///        同じ Mesh のサブメッシュと Material の、スキンでない、影を落とす要求が、物の番号が続いて並ぶ間は 1 つのまとめにし、枠ごとに、その枠の箱に入る
     ///        要求が続く範囲を、頭の物の番号を置いた 1 回の描画にする（自動のインスタンス化。DOD-2a の ②）。
     ///        骨でスキンする物は、Shadow のスキンの版で描く。版が無ければ、休みの姿勢の影にならないように、その要求は描かない（FW11 と同じ）。
+    ///        メッシュシェーダーの道（DOD-2 の ⑩b）が働く時は、載せられる組（スキン・モーフ・LOD の替わり目でない、塊のある Mesh）を ShadowAS と ShadowMS で、
+    ///        枠ごとに DispatchMesh(塊の組の数, インスタンスの数, 1) で描く（AS が塊を枠の箱で選ぶ。PSO は深度だけの物と切り抜きの物の 2 つ）。
     ///        影の束（ワーカーのスレッド）で呼ぶ。持ち物（定数の書き先とスキンの覚え）を書き換えるので、1 つの部品を 2 つのスレッドから同時に呼ばない。
     class ShadowItemDrawer final {
     public:
@@ -56,8 +58,13 @@ namespace Engine {
         [[nodiscard]] bool Draw(RenderContext& context, std::span<const RenderItem> items, const ShadowItemTiles& tiles);
 
     private:
+        /// @brief まとめた組を、メッシュシェーダーの道で描けるか（道の選び、GPU とコマンドリスト、Shadow の AS と MS の版、塊、どの要求も載せられる物か）。
+        [[nodiscard]] bool CanDrawWithMeshShader(const RenderContext& context, std::span<const RenderItem> run) const;
+
         ConstantBuffer<MaterialCB> m_materialConstants; ///< 切り抜きの Material の基本色と境目（b2。切り抜きの物だけ書く）
         SkinnedDrawBindings m_skinBindings;             ///< スキンの要求のスロット 2・3 と b4（この部品で置いた物の覚え）
+        ConstantBuffer<MeshletCB> m_meshletConstants;   ///< b10（メッシュシェーダーの道の組ごとに書いて置く。DOD-2 の ⑩b）
+        const RenderSystem* m_renderSystem = nullptr;   ///< 借用（メッシュシェーダーの道の選びを Draw ごとに読む）
         std::shared_ptr<Shader> m_shader;               ///< 標準の Shadow シェーダー（RenderSystem と共有する）
         PipelineStateCache* m_pipelineStates = nullptr; ///< 借用（RenderSystem が持ち、パスより後に手放す）
         const Texture* m_whiteTexture = nullptr;        ///< 借用（基本色のテクスチャの無い、切り抜きの Material に置く白）

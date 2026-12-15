@@ -4,6 +4,7 @@
 #include <vector>
 #include <string_view>
 
+#include "Engine/Render/MeshShaderPath.h"
 #include "Engine/Scene/QualitySettings.h"
 #include "Engine/Utility/Json.h"
 
@@ -12,7 +13,7 @@ namespace Engine {
     ///        LOD の品質の偏り（DOD-2a の ③）、音量、デバッグ表示の言語。
     /// @note  Application::Initialize が窓を作る前に読んで当て（無ければ既定の値で 1 回書く）、Application::SaveSettings() が今の値を集めて書く。
     ///        ファイルは SaveStore の包み（format "engine_settings"、version 1）の data に、次の形で入る:
-    ///          { "window": { "width": 1280, "height": 720, "fullscreen": false, "maximized": false }, "vsync": true, "graphics": { "msaa": 4, "lodBias": 1, "frameLatencyWaitable": false, "maxFrameLatency": 1, "gpuUploadHeap": false, "renderGraph": false, "presentInterval": 0 },
+    ///          { "window": { "width": 1280, "height": 720, "fullscreen": false, "maximized": false }, "vsync": true, "graphics": { "msaa": 4, "lodBias": 1, "frameLatencyWaitable": false, "maxFrameLatency": 1, "gpuUploadHeap": false, "renderGraph": false, "presentInterval": 0, "meshShaderPath": "auto" },
     ///            "audio": { "master": 1, "music": 1, "effects": 1 }, "debug": { "language": "japanese", "codeEditor": "auto" } }
     ///        無い項目と型の違う項目は既定の値、範囲の外の値は収めて Warn（項目は足す方向にだけ変え、version は形が変わったときに進める。FW12-SAV-001）。
     ///        窓の幅と高さは、ふつうの大きさ（最大化でも全画面でもないとき）のクライアント領域の画素（物理の画素。8d）。全画面（枠なしの最大化）と最大化（8d で
@@ -32,6 +33,8 @@ namespace Engine {
     ///        2 の累乗にして Warn（GPU が扱えるかは、起動のときに RenderSystem が見て、扱えなければ下げて Warn）。
     ///        graphics.lodBias（DOD-2a の ③）は、LOD の品質の偏り（QualitySettings::m_lodBias。LodGroup の画面の大きさに掛ける。1 が既定で、小さいほど早く粗い段に
     ///        なる）。0.1〜4 の外は収めて Warn。足すだけなので版は 1 のまま。
+    ///        graphics.meshShaderPath（DOD-2 の ⑩）は、不透明の物をメッシュシェーダーの道で描くか（"auto"・"on"・"off"。auto は今は off と同じ。知らない文字は auto に
+    ///        して Warn。起動から効き、Debug のプロファイラーの窓で変えた値も SaveSettings が書く）。足すだけなので版は 1 のまま。
     struct EngineSettings {
         static constexpr std::string_view kName = "settings";          ///< SaveStore の name（ファイルは settings.json）
         static constexpr std::string_view kFormat = "engine_settings"; ///< SaveStore の format
@@ -53,13 +56,14 @@ namespace Engine {
         bool m_isFullscreen = false;
         bool m_isMaximized = false; ///< 最大化していたか（8d。window.maximized。全画面の間に書くときは、入る前の形。幅と高さは最大化の前の大きさ）
         bool m_isVSyncEnabled = true;
-        int m_msaaSampleCount = 4; ///< 場面の的の MSAA のサンプルの数（1、2、4、8。Application が起動のときに RenderSystem に渡し、SaveSettings が今の数を書く。9aa）
-        float m_lodBias = QualitySettings{}.m_lodBias; ///< LOD の品質の偏り（graphics.lodBias。Application が起動のときに当て、SaveSettings が今の値を書く。DOD-2a の ③）
-        bool m_isFrameLatencyWaitable = false; ///< 待てるスワップチェーンで作るか（graphics.frameLatencyWaitable。次の起動から効く。既定は切る。Backlog 14）
-        int m_maxFrameLatency = 1;             ///< 待てるスワップチェーンの最大の先行フレーム数（graphics.maxFrameLatency。1〜3。動いている間も変えられる。Backlog 14）
-        bool m_isGpuUploadHeapEnabled = false; ///< 物の表を GPU Upload Heap に置くか（graphics.gpuUploadHeap。次の起動から効く。対応していなければ使わない。既定は切る。Backlog 15）
-        bool m_isRenderGraphEnabled = false;   ///< 後処理を Render Graph の道で描くか（graphics.renderGraph。既定は今の道。Backlog 16）
-        int m_presentInterval = kPresentIntervalAuto; ///< VSync のときに画面の書き換えの何回に 1 回出すか（graphics.presentInterval。0 が自動、1、2。動いている間も変えられる）
+        int m_msaaSampleCount = 4;                                      ///< 場面の的の MSAA のサンプルの数（1、2、4、8。Application が起動のときに RenderSystem に渡し、SaveSettings が今の数を書く。9aa）
+        float m_lodBias = QualitySettings{}.m_lodBias;                  ///< LOD の品質の偏り（graphics.lodBias。Application が起動のときに当て、SaveSettings が今の値を書く。DOD-2a の ③）
+        bool m_isFrameLatencyWaitable = false;                          ///< 待てるスワップチェーンで作るか（graphics.frameLatencyWaitable。次の起動から効く。既定は切る。Backlog 14）
+        int m_maxFrameLatency = 1;                                      ///< 待てるスワップチェーンの最大の先行フレーム数（graphics.maxFrameLatency。1〜3。動いている間も変えられる。Backlog 14）
+        bool m_isGpuUploadHeapEnabled = false;                          ///< 物の表を GPU Upload Heap に置くか（graphics.gpuUploadHeap。次の起動から効く。対応していなければ使わない。既定は切る。Backlog 15）
+        bool m_isRenderGraphEnabled = false;                            ///< 後処理を Render Graph の道で描くか（graphics.renderGraph。既定は今の道。Backlog 16）
+        MeshShaderPathMode m_meshShaderPath = MeshShaderPathMode::Auto; ///< メッシュシェーダーの道の選び（graphics.meshShaderPath。DOD-2 の ⑩）
+        int m_presentInterval = kPresentIntervalAuto;                   ///< VSync のときに画面の書き換えの何回に 1 回出すか（graphics.presentInterval。0 が自動、1、2。動いている間も変えられる）
         float m_masterVolume = 1.0f;
         float m_musicVolume = 1.0f;
         float m_effectsVolume = 1.0f;
